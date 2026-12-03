@@ -6,6 +6,7 @@ version: 1
 name: {es: Tornillos, en: Screws}
 part_name: {es: tornillos, en: screws}   # va en la franja de la imagen (sin acentos)
 icon: "🔩"
+lot_prefix: SCR                 # lote auto: SCR-aammdd-nn (nn arranca en 01 por día)
 
 detector:                       # YOLO: encuentra cada pieza en la foto
   model: models/screws/yolo26n_screws_best.pt
