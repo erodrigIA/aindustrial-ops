@@ -13,3 +13,5 @@ fastapi==0.165.1
 uvicorn[standard]==0.55.0
 python-multipart==0.0.34
 httpx==0.29.0
+# MQTT (F3)
+paho-mqtt==2.2.0
