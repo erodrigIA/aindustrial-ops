@@ -35,10 +35,12 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 - `{prefix}/nodos/{node_id}/estado` · **retained**:
   - Last Will `{"node_id", "status": "offline", "ts"}` (el `ts` es el de la conexión);
   - al conectar `{"node_id", "status": "online", "ts"}`;
-  - latido cada `HEARTBEAT_S` s `{"node_id", "status": "online", "ts", "api_url", "product", "lot", "session_id", "pieces_today", "model": {...}, "uptime_s"}`;
+  - latido cada `hb_s` s `{"node_id", "status": "online", "ts", "api_url", "product", "lot", "session_id", "pieces_today", "model": {...}, "uptime_s", "hb_s", "pub_mode", "pub_s", "outbox_pendientes"}`;
   - al apagar la API (Ctrl+C) `{"node_id", "status": "offline", "ts"}` y desconexión limpia.
-- `{prefix}/inspeccion` · **no retained**: un evento por pieza = el JSON de `/predict` sin `image_b64`, `record_id` ni `mqtt_status`, con `node_id`, `lot`, `session_id` y `source`.
-- Outbox: la pieza se guarda `pendiente`, pasa a `enviado` con el PUBACK. Sin broker no se cuentan intentos (espera y sale al reconectar). Si `publish` falla o no llega el PUBACK en 10 s, cuenta un intento y se reintenta cada 10 s; a los 5 queda `error` con el motivo.
+- `{prefix}/nodes/{node_id}/config` · **retained**, lo publica QEdge, el nodo se suscribe: `{"hb_s": 60, "pub_mode": "inmediato" | "lote", "pub_s": 60}` (puede venir parcial; mínimos `hb_s` ≥ 5, `pub_s` ≥ 10; inválida → warning en el log y se ignora). La config aplicada queda en `data/node.db` (tabla `node_config`) y sobrevive a reinicios; sin config vale `hb_s` = `HEARTBEAT_S`, `inmediato`, `pub_s` 60.
+- `{prefix}/inspeccion` · **no retained**, modo `inmediato`: un evento por pieza al terminarla = el JSON de `/predict` sin `image_b64`, `record_id` ni `mqtt_status`, con `node_id`, `lot`, `session_id` y `source`.
+- `{prefix}/inspeccion/lote` · **no retained**, modo `lote`: cada `pub_s` s, si hay pendientes, un mensaje `{"node_id", "ts", "n", "piezas": [evento + "record_id", …]}` (hasta 200 por mensaje, en orden).
+- Outbox (store-and-forward): la pieza se guarda `pendiente` en `node.db` antes de publicarse y pasa a `enviado` con el PUBACK. Se vacía en orden de id y de a un vaciado por vez: una pieza nueva no se adelanta a las que esperan y una pieza en vuelo no se vuelve a mandar. Sin broker no se cuentan intentos (espera y sale al reconectar). Si `publish` falla o no llega el PUBACK en 10 s, cuenta un intento y se reintenta cada 10 s; a los 5 queda `error` con el motivo.
 
 **Arranque:** `uvicorn api.main:app --port 8000` · variables (default): `QEDGE_PRODUCT` (screws), `NODE_ID` (pc-01), `API_URL` (http://localhost:8000), `MQTT_HOST` (localhost), `MQTT_PORT` (1883), `MQTT_PREFIX` (planta/linea1), `HEARTBEAT_S` (5), `DATA_DIR` (data).
 
