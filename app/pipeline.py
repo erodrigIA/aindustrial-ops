@@ -22,7 +22,7 @@ from PIL import Image, ImageStat
 # Es seguro porque el modelo lo entrenaste vos en Colab.
 os.environ.setdefault("TRUST_REMOTE_CODE", "1")
 
-from anomalib.deploy import TorchInferencer  # noqa: E402
+from app.compat import TorchInferencer  # noqa: E402  (.pt de Colab -> Windows/CPU)
 from ultralytics import YOLO  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
