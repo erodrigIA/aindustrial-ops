@@ -53,3 +53,4 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 |---|---|---|---|
 | F0 · pipeline + recetas | hecho | 2026-12-03 | CPU: total ~1.3–2.0 s con 2 tornillos; PatchCore ≈ 0.5–0.8 s por tornillo. `app/compat.py` carga el .pt de Colab en Windows |
 | F1 · API mínima | hecho | 2026-12-03 | `api/main.py`; `/predict` ≈ 1.07 s ida y vuelta con 2 tornillos (en línea con F0); degraded + 503 sin modelos · después del cierre: la franja de una foto OK ya no dice "NOK 0" (`f32b100`, pedido desde QEdge F2) |
+| F3a · MQTT, sesiones y lote en el nodo | hecho | 2026-12-03 | Latido 5 s + Last Will, evento por pieza con outbox (pendiente → enviado), SQLite `data/node.db`, lote auto `SCR-aammdd-nn`; con el broker caído `/predict` sigue y las piezas salen al volver |

@@ -3,14 +3,15 @@
 ## Fases de S2
 - [x] F0 · pipeline YOLO + PatchCore con recetas, latencia CPU medida (2026-12-03)
 - [x] F1 · API mínima: /health, /products, /product, /predict (2026-12-03)
-- [ ] F3 · MQTT: evento por pieza, latido + Last Will del nodo, SQLite de sesiones y alarmas (bloque 3)
+- [x] F3a · MQTT: evento por pieza, latido + Last Will del nodo, SQLite de sesiones, piezas y lote (2026-12-03)
+- [ ] F3b · alarmas de nodos (en QEdge, con el latido y el Last Will)
 - [ ] F4 · OpenVINO: YOLO (y PatchCore si sale) y comparación de latencia (bloque 4)
 - [ ] F5 · loop en vivo (webcam o replay) + GET /stream MJPEG (bloque 5)
 - [ ] Prueba rápida de YOLO en el Jetson (deseable)
 
 ## Después de S2
 - [ ] Analytics con PostgreSQL + n8n (S3)
-- [ ] Lote externo (desde MES o topic MQTT)
+- [ ] Lote externo (desde MES o topic MQTT): `PUT /lot` con `origin: "external"`
 - [ ] Docker y Docker Compose (S6)
 - [ ] TensorRT en el Jetson (S7)
 
@@ -27,3 +28,8 @@
 - Re-exportar el .pt en Colab ya en CPU, para no depender de `app/compat.py`
 - API: límite de tamaño del archivo en `/predict` y CORS si QEdge corre en el navegador
 - API: `/predict` serializa las inferencias con un lock (un Inspector); para más de un cliente a la vez, cola o varios workers
+- Logs de MQTT (conectado / reconectado) no se ven con uvicorn: el logger `aindustrial.*` queda en WARNING; configurar logging en INFO
+- `data/pieces/` crece sin límite: política de retención (días o GB) y limpieza
+- La respuesta de `/predict` casi siempre dice `mqtt_status: pendiente` (el PUBACK llega ms después); QEdge puede reconsultar la pieza
+- Probar Ctrl+C real en una consola (en F3 se probó el mismo apagado con `should_exit`)
+- Id de sesión `S-0001` es por base local; con varios nodos, en el central conviene `node_id` + id
