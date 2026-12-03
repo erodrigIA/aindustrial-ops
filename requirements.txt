@@ -8,3 +8,8 @@ anomalib==2.8.0
 pyyaml==6.0.4
 pytest==9.2.0
 pillow==13.0.0
+# API (F1)
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+httpx==0.29.0
