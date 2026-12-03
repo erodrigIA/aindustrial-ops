@@ -148,7 +148,9 @@ class Inspector:
     @staticmethod
     def _header(img, r, labels):
         color = {"OK": GREEN, "NOK": RED}.get(r["status"], (90, 90, 90))
+        # El contador "NOK n" solo aparece si hay piezas NOK: en una foto OK confundía ("OK ... NOK 0").
+        nok = f"NOK {r['n_nok']}  " if r["n_nok"] else ""
         text = (f"{labels.get(r['status'], r['status'])}  {labels['parts']} {r['n_screws']}  "
-                f"NOK {r['n_nok']}  {r['timing_ms']['total']:.0f} ms")
+                f"{nok}{r['timing_ms']['total']:.0f} ms")
         cv2.rectangle(img, (0, 0), (img.shape[1], 50), color, -1)
         cv2.putText(img, text, (12, 36), cv2.FONT_HERSHEY_SIMPLEX, 1.1, WHITE, 2)
