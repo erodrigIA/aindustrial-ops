@@ -1,0 +1,22 @@
+# Receta de producto: qué modelos y parámetros usa la inspección de este producto.
+# Para un producto nuevo (por ejemplo tuercas): copiar este archivo como nuts.yaml,
+# cambiar id, nombres y modelos (models/nuts/...). No hace falta tocar código.
+id: screws
+version: 1
+name: {es: Tornillos, en: Screws}
+part_name: {es: tornillos, en: screws}   # va en la franja de la imagen (sin acentos)
+icon: "🔩"
+
+detector:                       # YOLO: encuentra cada pieza en la foto
+  model: models/screws/yolo26n_screws_best.pt
+  imgsz: 1024
+  conf: 0.25
+
+anomaly:                        # PatchCore: decide OK / NOK de cada pieza
+  model: models/screws/patchcore_screws_square.pt
+  threshold: 0.5
+  crop_margin: 0.08
+  square: true
+
+camera: {source: 0, fps: 2}     # webcam 0 (bloque 5)
+replay_dir: data/raw            # fotos del Explorador de Datos y del replay
