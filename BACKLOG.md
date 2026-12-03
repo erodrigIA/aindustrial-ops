@@ -2,7 +2,7 @@
 
 ## Fases de S2
 - [x] F0 · pipeline YOLO + PatchCore con recetas, latencia CPU medida (2026-12-03)
-- [ ] F1 · API mínima: /health, /products, /product, /predict
+- [x] F1 · API mínima: /health, /products, /product, /predict (2026-12-03)
 - [ ] F3 · MQTT: evento por pieza, latido + Last Will del nodo, SQLite de sesiones y alarmas (bloque 3)
 - [ ] F4 · OpenVINO: YOLO (y PatchCore si sale) y comparación de latencia (bloque 4)
 - [ ] F5 · loop en vivo (webcam o replay) + GET /stream MJPEG (bloque 5)
@@ -25,3 +25,5 @@
 - Imprimir en el script la media de YOLO y PatchCore, no solo la última pasada
 - Revisar posibles falsos NOK (4 de 5 fotos salen NOK) y el umbral 0.5
 - Re-exportar el .pt en Colab ya en CPU, para no depender de `app/compat.py`
+- API: límite de tamaño del archivo en `/predict` y CORS si QEdge corre en el navegador
+- API: `/predict` serializa las inferencias con un lock (un Inspector); para más de un cliente a la vez, cola o varios workers

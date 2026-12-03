@@ -16,6 +16,10 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 ## Contrato de la API
 `GET /health` · `GET /products` · `GET /product` · `PUT /product {"id"}` · `POST /predict` (multipart `file`, `?lang=es|en`)
 Respuesta de `/predict`: `status` (OK|NOK|EMPTY), `n_screws`, `n_nok`, `screws[{id, box, yolo_conf, score, ok}]`, `timing_ms{yolo, patchcore, total}`, `model{product, recipe_version, yolo, patchcore, threshold}`, `piece_id`, `node_id`, `ts`, `image_b64`.
+Errores de `/predict`: 400 imagen ilegible · 503 sin modelos · 500 `{status: "NOK", error, piece_id, node_id, ts}` si falla la inferencia.
+`/health`: `status` (ok|degraded), `node_id`, `product`, `models_loaded`, `error` (motivo del degraded o null), `versions{api, model, torch, ultralytics, anomalib}`.
+`PUT /product`: 404 si no existe la receta · 409 si faltan modelos · 500 si fallan al cargar (sigue el producto anterior).
+Arranque: `uvicorn api.main:app --port 8000` · variables `QEDGE_PRODUCT` (default `screws`) y `NODE_ID` (default `pc-01`).
 
 ## Reglas
 - Claves de datos en inglés; textos para personas en ES/EN.
@@ -27,4 +31,4 @@ Respuesta de `/predict`: `status` (OK|NOK|EMPTY), `n_screws`, `n_nok`, `screws[{
 | Fase | Estado | Fecha | Nota |
 |---|---|---|---|
 | F0 · pipeline + recetas | hecho | 2026-12-03 | CPU: total ~1.3–2.0 s con 2 tornillos; PatchCore ≈ 0.5–0.8 s por tornillo. `app/compat.py` carga el .pt de Colab en Windows |
-| F1 · API mínima | pendiente | | |
+| F1 · API mínima | hecho | 2026-12-03 | `api/main.py`; `/predict` ≈ 1.07 s ida y vuelta con 2 tornillos (en línea con F0); degraded + 503 sin modelos |
