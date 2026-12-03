@@ -164,7 +164,7 @@ class MqttLink:
         self._flush.set()
 
     def _on_disconnect(self, client, userdata, flags, reason_code, properties=None):
-        if self.connected:
+        if self.connected and not self._stop.is_set():
             log.warning("MQTT desconectado (%s); reintenta solo", reason_code)
         self.connected = False
 
