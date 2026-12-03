@@ -11,15 +11,36 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 - `app/pipeline.py` · `Inspector`: el único núcleo de inspección (lo usan el script, la API y el loop en vivo).
 - `app/recipes.py` + `recipes/<producto>.yaml`: un producto = una receta (modelos, umbral, cámara, carpeta de fotos). Modelos en `models/<producto>/` (no van a git).
 - `api/main.py` · FastAPI: la **única puerta** a los modelos. La app QEdge (repo `qedge`) es un cliente HTTP.
-- (bloque 3) MQTT: evento por pieza en `planta/linea1/inspeccion`, latido del nodo en `planta/linea1/nodos/<node_id>/estado` con Last Will.
+- `api/store.py` · SQLite en `data/node.db` (sesiones, piezas, lotes; outbox MQTT) e imagen anotada de cada pieza en `data/pieces/<session_id>/<piece_id>.jpg`.
+- `api/mqtt.py` · paho-mqtt 2.x: latido con Last Will y un evento por pieza (outbox con reintentos). Sin broker, la API sigue andando.
+- `api/config.py` · variables de entorno con defaults.
 
 ## Contrato de la API
-`GET /health` · `GET /products` · `GET /product` · `PUT /product {"id"}` · `POST /predict` (multipart `file`, `?lang=es|en`)
-Respuesta de `/predict`: `status` (OK|NOK|EMPTY), `n_screws`, `n_nok`, `screws[{id, box, yolo_conf, score, ok}]`, `timing_ms{yolo, patchcore, total}`, `model{product, recipe_version, yolo, patchcore, threshold}`, `piece_id`, `node_id`, `ts`, `image_b64`.
-Errores de `/predict`: 400 imagen ilegible · 503 sin modelos · 500 `{status: "NOK", error, piece_id, node_id, ts}` si falla la inferencia.
-`/health`: `status` (ok|degraded), `node_id`, `product`, `models_loaded`, `error` (motivo del degraded o null), `versions{api, model, torch, ultralytics, anomalib}`.
-`PUT /product`: 404 si no existe la receta · 409 si faltan modelos · 500 si fallan al cargar (sigue el producto anterior).
-Arranque: `uvicorn api.main:app --port 8000` · variables `QEDGE_PRODUCT` (default `screws`) y `NODE_ID` (default `pc-01`).
+> QEdge copia esta sección tal cual. Claves en inglés; `ts` en ISO 8601 con zona.
+
+**Endpoints**
+- `GET /health` → `status` (ok|degraded), `node_id`, `product`, `lot`, `session_id` (abierta o null), `models_loaded`, `error` (motivo del degraded o null), `mqtt{connected, pending, error}`, `versions{api, model, torch, ultralytics, anomalib}`.
+- `GET /products` · `GET /product` (receta activa + `threshold`) · `PUT /product {"id"}`: 404 si no existe la receta · 409 si faltan modelos · 500 si fallan al cargar (sigue el anterior). Si cambia el producto, la sesión se cierra y el lote vuelve a auto.
+- `POST /predict` (multipart `file`, `?lang=es|en`, `?source=explorer|replay|webcam`, default `explorer`) → `status` (OK|NOK|EMPTY), `n_screws`, `n_nok`, `screws[{id, box, yolo_conf, score, ok}]`, `timing_ms{yolo, patchcore, total}`, `model{product, recipe_version, yolo, patchcore, threshold}`, `piece_id`, `node_id`, `ts`, `lot`, `session_id`, `source`, `record_id` (id de la pieza en la base), `mqtt_status` (pendiente|enviado|error; casi siempre `pendiente` en la respuesta porque el PUBACK llega después), `image_b64`.
+  Errores: 400 imagen ilegible · 422 fuente desconocida · 503 sin modelos · 500 `{status: "NOK", error, piece_id, node_id, ts, lot, session_id, source, record_id, mqtt_status}` si falla la inferencia (también se guarda y se publica).
+- `GET /lot` → `{lot, origin: auto|manual, product}` · `PUT /lot {"lot": "...", "origin": "manual"}` o `{"origin": "auto"}` (genera el siguiente). 422 sin lote en manual · 409 sin producto. Si cambia el lote, la sesión se cierra.
+  Lote auto: `<lot_prefix de la receta>-aammdd-nn` (por ejemplo `SCR-261203-01`), `nn` arranca en 01 por día y producto. Al reiniciar la API se retoma el último lote del día.
+- Sesiones: se abre una sola en el primer `/predict` y se cierra y abre otra si cambia producto, lote o fuente. Id `S-0001`, `S-0002`…
+  `POST /sessions/start {"source"}` (cierra la abierta y abre otra) · `POST /sessions/stop` → `{session}` (la cerrada o null).
+  `GET /sessions?since=ISO&lot=&only_nok=bool` (más nuevas primero) → `[{id, node_id, product, lot, source, started_at, ended_at, pieces, nok}]`; 400 si `since` no es una fecha.
+  `GET /sessions/{id}/pieces` → `[{id, session_id, piece_id, ts, status, n_parts, n_nok, total_ms, image_path, mqtt_status, mqtt_attempts, mqtt_error}]`; 404 si no existe.
+- `GET /pieces/{id}/image` → JPEG anotado (calidad 80); 404 si no hay.
+
+**Topics MQTT** (`MQTT_PREFIX` = `planta/linea1`, qos 1)
+- `{prefix}/nodos/{node_id}/estado` · **retained**:
+  - Last Will `{"node_id", "status": "offline", "ts"}` (el `ts` es el de la conexión);
+  - al conectar `{"node_id", "status": "online", "ts"}`;
+  - latido cada `HEARTBEAT_S` s `{"node_id", "status": "online", "ts", "api_url", "product", "lot", "session_id", "pieces_today", "model": {...}, "uptime_s"}`;
+  - al apagar la API (Ctrl+C) `{"node_id", "status": "offline", "ts"}` y desconexión limpia.
+- `{prefix}/inspeccion` · **no retained**: un evento por pieza = el JSON de `/predict` sin `image_b64`, `record_id` ni `mqtt_status`, con `node_id`, `lot`, `session_id` y `source`.
+- Outbox: la pieza se guarda `pendiente`, pasa a `enviado` con el PUBACK. Sin broker no se cuentan intentos (espera y sale al reconectar). Si `publish` falla o no llega el PUBACK en 10 s, cuenta un intento y se reintenta cada 10 s; a los 5 queda `error` con el motivo.
+
+**Arranque:** `uvicorn api.main:app --port 8000` · variables (default): `QEDGE_PRODUCT` (screws), `NODE_ID` (pc-01), `API_URL` (http://localhost:8000), `MQTT_HOST` (localhost), `MQTT_PORT` (1883), `MQTT_PREFIX` (planta/linea1), `HEARTBEAT_S` (5), `DATA_DIR` (data).
 
 ## Reglas
 - Claves de datos en inglés; textos para personas en ES/EN.
