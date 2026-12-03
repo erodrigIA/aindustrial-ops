@@ -7,47 +7,7 @@ import pytest
 from api.config import Config
 from api.mqtt import ACK_TIMEOUT_S, RETRY_S, MqttLink
 from api.store import Store
-
-
-class Info:
-    def __init__(self, rc, mid):
-        self.rc, self.mid = rc, mid
-
-    def wait_for_publish(self, timeout=None):
-        return None
-
-
-class FakeClient:
-    """Lo mínimo de paho.mqtt.client.Client que usa MqttLink."""
-
-    def __init__(self):
-        self.published, self.will, self.mid = [], None, 0
-        self.fail_rc = mqtt.MQTT_ERR_SUCCESS
-        self.disconnected = False
-
-    def will_set(self, topic, payload, qos, retain):
-        self.will = {"topic": topic, "payload": json.loads(payload), "qos": qos, "retain": retain}
-
-    def connect_async(self, *a, **k):
-        pass
-
-    def loop_start(self):
-        pass
-
-    def loop_stop(self):
-        pass
-
-    def disconnect(self):
-        self.disconnected = True
-
-    def publish(self, topic, payload, qos=0, retain=False):
-        self.mid += 1
-        self.published.append({"topic": topic, "payload": json.loads(payload), "qos": qos,
-                               "retain": retain, "mid": self.mid})
-        return Info(self.fail_rc, self.mid)
-
-    def on(self, topic):
-        return [p for p in self.published if p["topic"] == topic]
+from fakes import FakeClient, OkCode
 
 
 class Clock:
@@ -56,10 +16,6 @@ class Clock:
 
     def __call__(self):
         return self.t
-
-
-class OkCode:
-    is_failure = False
 
 
 STATUS = {"api_url": "http://localhost:8000", "product": "screws", "lot": "SCR-261203-01",
