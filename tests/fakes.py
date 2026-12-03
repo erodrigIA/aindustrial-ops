@@ -20,6 +20,7 @@ class FakeClient:
         self.published, self.will, self.mid = [], None, 0
         self.fail_rc = mqtt.MQTT_ERR_SUCCESS
         self.disconnected = False
+        self.subscriptions = []
 
     def will_set(self, topic, payload, qos, retain):
         self.will = {"topic": topic, "payload": json.loads(payload), "qos": qos, "retain": retain}
@@ -42,8 +43,20 @@ class FakeClient:
                                "retain": retain, "mid": self.mid})
         return Info(self.fail_rc, self.mid)
 
+    def subscribe(self, topic, qos=0):
+        self.subscriptions.append((topic, qos))
+        return (mqtt.MQTT_ERR_SUCCESS, self.mid)
+
     def on(self, topic):
         return [p for p in self.published if p["topic"] == topic]
+
+
+class Msg:
+    """Mensaje recibido (lo que paho le pasa a on_message)."""
+
+    def __init__(self, topic, payload):
+        self.topic = topic
+        self.payload = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
 
 
 class OkCode:

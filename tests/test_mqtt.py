@@ -60,7 +60,9 @@ def test_last_will_online_y_latido(env):
     beat = c2.on(T_STATE)[-1]
     assert beat["retain"] and beat["qos"] == 1
     assert set(beat["payload"]) == {"node_id", "status", "ts", "api_url", "product", "lot", "session_id",
-                                    "pieces_today", "model", "uptime_s"}
+                                    "pieces_today", "model", "uptime_s",
+                                    "hb_s", "pub_mode", "pub_s", "outbox_pendientes"}
+    assert (beat["payload"]["hb_s"], beat["payload"]["pub_mode"], beat["payload"]["pub_s"]) == (5, "inmediato", 60)
     n = len(c2.on(T_STATE))
     clock.t += 2
     link2.tick()
