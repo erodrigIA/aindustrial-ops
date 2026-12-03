@@ -34,7 +34,17 @@ def main():
                     help="piece: agrupa por prefijo; image: cada foto es su propio grupo")
     a = ap.parse_args()
 
-    imgs = [p for p in (a.src / "images").iterdir() if p.suffix.lower() in IMG_EXT]
+    strip = lambda s: re.sub(r"^[0-9a-f]{8}-", "", s)
+    label_of = {strip(p.stem): p for p in (a.src / "labels").glob("*.txt")}
+    all_imgs = [p for p in (a.src / "images").iterdir() if p.suffix.lower() in IMG_EXT]
+    # fotos sin caja = no anotadas; YOLO las tomaría como "no hay tornillos" y aprendería mal
+    imgs = [p for p in all_imgs if strip(p.stem) in label_of]
+    print(f"fotos: {len(all_imgs)} · con cajas: {len(imgs)} · sin anotar (se omiten): {len(all_imgs) - len(imgs)}")
+    if not imgs:
+        raise SystemExit(f"No encontré fotos en {a.src / 'images'}. Copiá ahí las fotos de data/raw.")
+    if a.dst.exists():
+        shutil.rmtree(a.dst)  # empezar limpio en cada corrida
+    a.dst.mkdir(parents=True)
     groups = defaultdict(list)
     for p in imgs:
         groups[piece_id(p.stem) if a.by == "piece" else p.stem].append(p)
@@ -47,9 +57,6 @@ def main():
     n_val = max(1, round(len(pieces) * a.val))
     val = set(pieces[:n_val])
 
-    # Label Studio nombra los labels con prefijo ("c1c4329b-WIN_x.txt"); las fotos de data/raw no lo tienen
-    strip = lambda s: re.sub(r"^[0-9a-f]{8}-", "", s)
-    label_of = {strip(p.stem): p for p in (a.src / "labels").glob("*.txt")}
 
     counts = {"train": 0, "val": 0, "sin_label": 0}
     for pid, files in groups.items():
