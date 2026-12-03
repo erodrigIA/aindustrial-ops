@@ -1,7 +1,7 @@
 # Backlog · aindustrial-ops
 
 ## Fases de S2
-- [ ] F0 · pipeline YOLO + PatchCore con recetas, latencia CPU medida
+- [x] F0 · pipeline YOLO + PatchCore con recetas, latencia CPU medida (2026-12-03)
 - [ ] F1 · API mínima: /health, /products, /product, /predict
 - [ ] F3 · MQTT: evento por pieza, latido + Last Will del nodo, SQLite de sesiones y alarmas (bloque 3)
 - [ ] F4 · OpenVINO: YOLO (y PatchCore si sale) y comparación de latencia (bloque 4)
@@ -20,3 +20,8 @@
 - [ ] Producto nuevo: tuercas (fotos, modelos, recipes/nuts.yaml)
 
 ## Ideas
+- `scripts/inspect_image.py` con `--recipe` (usar `Inspector.from_recipe` en vez de constantes)
+- `pytest` a secas: agregar la raíz del repo al path en `tests/conftest.py`
+- Imprimir en el script la media de YOLO y PatchCore, no solo la última pasada
+- Revisar posibles falsos NOK (4 de 5 fotos salen NOK) y el umbral 0.5
+- Re-exportar el .pt en Colab ya en CPU, para no depender de `app/compat.py`
