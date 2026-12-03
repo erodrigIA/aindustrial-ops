@@ -31,4 +31,4 @@ Arranque: `uvicorn api.main:app --port 8000` · variables `QEDGE_PRODUCT` (defau
 | Fase | Estado | Fecha | Nota |
 |---|---|---|---|
 | F0 · pipeline + recetas | hecho | 2026-12-03 | CPU: total ~1.3–2.0 s con 2 tornillos; PatchCore ≈ 0.5–0.8 s por tornillo. `app/compat.py` carga el .pt de Colab en Windows |
-| F1 · API mínima | hecho | 2026-12-03 | `api/main.py`; `/predict` ≈ 1.07 s ida y vuelta con 2 tornillos (en línea con F0); degraded + 503 sin modelos |
+| F1 · API mínima | hecho | 2026-12-03 | `api/main.py`; `/predict` ≈ 1.07 s ida y vuelta con 2 tornillos (en línea con F0); degraded + 503 sin modelos · después del cierre: la franja de una foto OK ya no dice "NOK 0" (`f32b100`, pedido desde QEdge F2) |
