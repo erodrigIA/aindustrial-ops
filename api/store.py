@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS lots (
     origin TEXT NOT NULL,           -- auto | manual
     created_at TEXT NOT NULL
 );
+-- config remota aplicada (una sola fila): sobrevive a reinicios
+CREATE TABLE IF NOT EXISTS node_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    json TEXT NOT NULL,             -- {"hb_s": 60, "pub_mode": "lote", "pub_s": 60}
+    applied_at TEXT NOT NULL
+);
 """
 
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -193,6 +199,16 @@ class Store:
             return self.conn.execute(
                 "SELECT COUNT(*) FROM pieces p JOIN sessions s ON s.id = p.session_id "
                 "WHERE s.node_id=? AND p.ts >= ?", (node_id, today)).fetchone()[0]
+
+    # ---------- config remota ----------
+    def load_config(self) -> dict | None:
+        row = self._one("SELECT json FROM node_config WHERE id=1")
+        return json.loads(row["json"]) if row else None
+
+    def save_config(self, conf: dict) -> None:
+        self._run("INSERT INTO node_config(id, json, applied_at) VALUES (1, ?, ?) "
+                  "ON CONFLICT(id) DO UPDATE SET json=excluded.json, applied_at=excluded.applied_at",
+                  (json.dumps(conf), now_iso()))
 
     # ---------- outbox MQTT ----------
     def pending(self) -> list[dict]:

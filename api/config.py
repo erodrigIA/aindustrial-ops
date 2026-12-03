@@ -27,6 +27,16 @@ class Config:
     def topic_inspection(self) -> str:
         return f"{self.mqtt_prefix}/inspeccion"
 
+    @property
+    def topic_batch(self) -> str:
+        """Modo lote: un mensaje con varias piezas."""
+        return f"{self.mqtt_prefix}/inspeccion/lote"
+
+    @property
+    def topic_config(self) -> str:
+        """Config remota (retenida) que publica QEdge."""
+        return f"{self.mqtt_prefix}/nodes/{self.node_id}/config"
+
 
 def load() -> Config:
     env = os.environ.get
