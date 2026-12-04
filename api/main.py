@@ -206,6 +206,7 @@ def health():
         "lot": state.lot,
         "session_id": state.session_id,
         "models_loaded": insp is not None,
+        "backend": insp.backend if insp is not None else None,
         "error": state.error,
         "mqtt": _mqtt_counts(),
         "versions": {

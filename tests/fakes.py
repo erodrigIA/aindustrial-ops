@@ -66,8 +66,8 @@ class OkCode:
 class FakeInspector:
     """Devuelve siempre el mismo resultado; status configurable."""
 
-    def __init__(self, status="OK"):
-        self.status = status
+    def __init__(self, status="OK", backend="torch"):
+        self.status, self.backend = status, backend
         self.version = {"product": "screws", "recipe_version": 1, "yolo": "fake.pt",
                         "patchcore": "fake.pt", "threshold": 0.5}
 
@@ -76,5 +76,6 @@ class FakeInspector:
         result = {"status": self.status, "n_screws": 1, "n_nok": nok,
                   "screws": [{"id": 1, "box": [0, 0, 10, 10], "yolo_conf": 0.9, "score": 0.7 if nok else 0.2,
                               "ok": not nok}],
-                  "timing_ms": {"yolo": 1.0, "patchcore": 2.0, "total": 3.0}, "model": self.version}
+                  "timing_ms": {"yolo": 1.0, "patchcore": 2.0, "total": 3.0}, "backend": self.backend,
+                  "model": self.version}
         return result, np.zeros_like(img)
