@@ -351,6 +351,33 @@ def _record(event: dict, jpg: bytes | None, source: str) -> tuple[dict, int | No
         return {**event, "lot": state.lot, "session_id": state.session_id, "source": source}, None, "error"
 
 
+def inspect_and_record(img: np.ndarray, piece_id: str | None, source: str,
+                       lang: str = "es") -> tuple[int, dict]:
+    """Pipeline completo + sesión + SQLite + outbox MQTT. Lo usan /predict, /trigger y el modo auto.
+
+    Devuelve (código HTTP, cuerpo). Fail-safe: si la inferencia falla, 500 con status NOK (nunca OK).
+    """
+    recipe = state.recipes[state.product]
+    labels = {**STATUS_TEXT[lang], "parts": recipe["part_name"][lang]}
+    ts = now_iso()
+    try:
+        result, annotated = _run_inspection(img, labels)
+        ok, jpg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+        ok80, jpg80 = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, PIECE_JPEG_QUALITY])
+        if not (ok and ok80):
+            raise RuntimeError("no se pudo codificar la imagen anotada")
+    except Exception as e:  # noqa: BLE001  fail-safe: nunca OK por defecto
+        log.exception("falló la inferencia de %s", piece_id)
+        event = {"status": "NOK", "error": str(e), "piece_id": piece_id, "node_id": node_id(), "ts": ts}
+        event, pid, mqtt_status = _record(event, None, source)
+        return 500, {**event, "record_id": pid, "mqtt_status": mqtt_status}
+
+    event = {**result, "piece_id": piece_id, "node_id": node_id(), "ts": ts}
+    event, pid, mqtt_status = _record(event, jpg80.tobytes(), source)
+    return 200, {**event, "record_id": pid, "mqtt_status": mqtt_status,
+                 "image_b64": base64.b64encode(jpg.tobytes()).decode("ascii")}
+
+
 @app.post("/predict")
 async def predict(file: UploadFile = File(...), lang: Literal["es", "en"] = Query("es"),
                   source: Source = Query("explorer")):
@@ -362,23 +389,6 @@ async def predict(file: UploadFile = File(...), lang: Literal["es", "en"] = Quer
     if img is None:
         raise HTTPException(400, "no se pudo leer la imagen")
 
-    recipe = state.recipes[state.product]
-    labels = {**STATUS_TEXT[lang], "parts": recipe["part_name"][lang]}
     piece_id = Path(file.filename).stem if file.filename else None
-    ts = now_iso()
-    try:
-        result, annotated = await run_in_threadpool(_run_inspection, img, labels)
-        ok, jpg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
-        ok80, jpg80 = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, PIECE_JPEG_QUALITY])
-        if not (ok and ok80):
-            raise RuntimeError("no se pudo codificar la imagen anotada")
-    except Exception as e:  # noqa: BLE001  fail-safe: nunca OK por defecto
-        log.exception("falló la inferencia de %s", piece_id)
-        event = {"status": "NOK", "error": str(e), "piece_id": piece_id, "node_id": node_id(), "ts": ts}
-        event, pid, mqtt_status = await run_in_threadpool(_record, event, None, source)
-        return JSONResponse(status_code=500, content={**event, "record_id": pid, "mqtt_status": mqtt_status})
-
-    event = {**result, "piece_id": piece_id, "node_id": node_id(), "ts": ts}
-    event, pid, mqtt_status = await run_in_threadpool(_record, event, jpg80.tobytes(), source)
-    return {**event, "record_id": pid, "mqtt_status": mqtt_status,
-            "image_b64": base64.b64encode(jpg.tobytes()).decode("ascii")}
+    code, body = await run_in_threadpool(inspect_and_record, img, piece_id, source, lang)
+    return body if code == 200 else JSONResponse(status_code=code, content=body)
