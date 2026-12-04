@@ -11,6 +11,7 @@ está, la API sigue andando y las piezas quedan 'pendiente'.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import threading
@@ -24,10 +25,12 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from api import config
+from api.live import DEFAULTS as LIVE_DEFAULTS
+from api.live import Live
 from api.mqtt import MqttLink
 from api.store import Store, now_iso
 from app.recipes import list_recipes, models_present
@@ -174,9 +177,13 @@ async def lifespan(_app: FastAPI):
         log.warning("API en modo degradado: %s", state.error)
     state.mqtt = make_mqtt(cfg, state.store, node_status)
     state.mqtt.start()
+    live.stop()   # el vivo arranca con /stream, /trigger, PUT /live o POST /live/start
+    live.cfg = {**LIVE_DEFAULTS, **Live.validate((state.recipes.get(pid) or {}).get("live") or {})}
+    live.last = live.session_id = None
     try:
         yield
     finally:
+        await run_in_threadpool(live.stop)
         await run_in_threadpool(state.mqtt.stop)  # "offline" retained y desconexión limpia
         close_session()
         state.store.close()
@@ -392,3 +399,107 @@ async def predict(file: UploadFile = File(...), lang: Literal["es", "en"] = Quer
     piece_id = Path(file.filename).stem if file.filename else None
     code, body = await run_in_threadpool(inspect_and_record, img, piece_id, source, lang)
     return body if code == 200 else JSONResponse(status_code=code, content=body)
+
+
+# ---------- inspección en vivo (F5) ----------
+live = Live(inspect_fn=lambda img, piece_id, source: inspect_and_record(img, piece_id, source),
+            ready_fn=lambda: state.inspector is not None)
+
+
+def _live_start() -> None:
+    try:
+        live.start()
+    except Exception as e:  # noqa: BLE001  carpeta vacía, webcam que no abre
+        raise HTTPException(409, f"no se pudo abrir la fuente: {e}") from e
+
+
+class LiveIn(BaseModel):
+    source: Literal["replay", "webcam"] | None = None
+    replay_dir: str | None = None
+    replay_s: float | None = None
+    webcam: int | None = None
+    mode: Literal["manual", "auto"] | None = None
+    auto_s: float | None = None
+    fps: float | None = None
+
+
+@app.get("/live")
+def live_status():
+    return live.status()
+
+
+@app.put("/live")
+async def live_configure(body: LiveIn):
+    """Cambia fuente, modo o tiempos y (re)arranca el vivo."""
+    try:
+        await run_in_threadpool(live.configure, body.model_dump(exclude_none=True))
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(409, f"no se pudo abrir la fuente: {e}") from e
+    return live.status()
+
+
+@app.post("/live/start")
+async def live_start():
+    await run_in_threadpool(_live_start)
+    return live.status()
+
+
+@app.post("/live/stop")
+async def live_stop():
+    await run_in_threadpool(live.stop)
+    return live.status()
+
+
+@app.get("/stream")
+async def stream(frames: int = Query(0, ge=0, description="0 = sin fin; n = corta después de n frames")):
+    """MJPEG con el frame actual y las cajas de la última inspección. Arranca el vivo si no corría."""
+    await run_in_threadpool(_live_start)
+    await run_in_threadpool(live.wait_frame)
+
+    async def chunks():
+        sent, last_n = 0, -1
+        while live.running:
+            jpg, n = live.jpeg, live.frames
+            if jpg is not None and n != last_n:
+                last_n = n
+                yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode()
+                       + b"\r\n\r\n" + jpg + b"\r\n")
+                sent += 1
+                if frames and sent >= frames:
+                    return
+            await asyncio.sleep(0.5 / live.cfg["fps"])
+
+    return StreamingResponse(chunks(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.post("/trigger")
+async def trigger():
+    """Inspecciona el frame actual del vivo (pipeline completo, outbox). Responde como /predict."""
+    if state.inspector is None:
+        raise HTTPException(503, f"no hay modelos cargados: {state.error}")
+    await run_in_threadpool(_live_start)
+    await run_in_threadpool(live.wait_frame)
+    code, body = await run_in_threadpool(live.trigger)
+    if code in (409, 503):
+        raise HTTPException(code, body["error"])
+    return body if code == 200 else JSONResponse(status_code=code, content=body)
+
+
+@app.get("/live/stats")
+def live_stats():
+    """Contadores de la sesión del vivo y la última pieza (con el backend usado)."""
+    sid = live.session_id
+    pieces = state.store.session_pieces(sid) if sid and state.store.session(sid) else []
+    count = {k: sum(p["status"] == k for p in pieces) for k in ("OK", "NOK", "EMPTY")}
+    total = len(pieces)
+    last = live.last
+    return {"session_id": sid, "total": total, "ok": count["OK"], "nok": count["NOK"], "empty": count["EMPTY"],
+            "pct_nok": round(100 * count["NOK"] / total, 1) if total else 0.0,
+            "last": None if last is None else {
+                k: last.get(k) for k in ("piece_id", "ts", "status", "n_screws", "n_nok", "timing_ms",
+                                         "backend", "error", "record_id", "mqtt_status")}
+            | {"backends": (last.get("model") or {}).get("backends")},
+            "live": live.status()}
+
