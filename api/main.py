@@ -440,6 +440,13 @@ async def live_configure(body: LiveIn):
     return live.status()
 
 
+@app.get("/live/cameras")
+async def live_cameras():
+    """Cámaras conectadas (índice, nombre, resolución). Tarda 1–2 s por cámara: se pide al abrir el selector."""
+    from api.live import list_cameras
+    return await run_in_threadpool(list_cameras, live.camera_in_use())
+
+
 @app.post("/live/start")
 async def live_start():
     await run_in_threadpool(_live_start)

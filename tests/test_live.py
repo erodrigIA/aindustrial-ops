@@ -138,3 +138,36 @@ def test_modo_auto(monkeypatch, tmp_path, fotos):
         assert not c.get("/live").json()["running"]
     finally:
         c.__exit__(None, None, None)
+
+
+class FakeCap:
+    """cv2.VideoCapture falso: las cámaras 0 (1280×720) y 1 (1920×1080) abren; el resto no."""
+    SIZES = {0: (720, 1280), 1: (1080, 1920)}
+
+    def __init__(self, index):
+        self.index = index
+
+    def isOpened(self):  # noqa: N802
+        return self.index in self.SIZES
+
+    def read(self):
+        return True, np.zeros((*self.SIZES[self.index], 3), np.uint8)
+
+    def get(self, prop):
+        return 0
+
+    def release(self):
+        pass
+
+
+def test_lista_de_camaras(monkeypatch):
+    import api.live as live_mod
+    monkeypatch.setattr(live_mod, "_capture", FakeCap)
+    monkeypatch.setattr(live_mod, "camera_names", lambda: ["Integrated Webcam", "WebCamera"])
+    cams = live_mod.list_cameras()
+    assert [(c["index"], c["name"], c["width"], c["height"]) for c in cams] == \
+        [(0, "Integrated Webcam", 1280, 720), (1, "WebCamera", 1920, 1080)]
+    # la que usa el vivo no se reabre; con otra cantidad de nombres, "Cámara n"
+    monkeypatch.setattr(live_mod, "camera_names", lambda: ["solo una"])
+    cams = live_mod.list_cameras(in_use={"index": 1, "width": 1920, "height": 1080})
+    assert cams[1] == {"index": 1, "width": 1920, "height": 1080, "in_use": True, "name": "Cámara 1"}

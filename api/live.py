@@ -61,17 +61,29 @@ class ReplaySource:
         pass
 
 
+CAM_REQUEST = (1920, 1080)   # se le pide a la cámara; da la mayor que tenga hasta eso (las fotos de entrenamiento: 1920×1080)
+MAX_CAMERAS = 4
+
+
+def _capture(index: int):
+    api = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY   # en Windows abre más rápido
+    cap = cv2.VideoCapture(int(index), api)
+    if cap.isOpened():
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAM_REQUEST[0])
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAM_REQUEST[1])
+    return cap
+
+
 class WebcamSource:
-    """Una webcam por índice. Cada frame es nuevo: no tiene clave."""
+    """Una cámara por índice, a la mayor resolución que dé hasta 1920×1080. Cada frame es nuevo: no tiene clave."""
 
     kind = "webcam"
 
     def __init__(self, index: int):
         self.index = int(index)
-        api = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY   # en Windows abre más rápido
-        self.cap = cv2.VideoCapture(self.index, api)
+        self.cap = _capture(self.index)
         if not self.cap.isOpened():
-            raise RuntimeError(f"no se pudo abrir la webcam {self.index}")
+            raise RuntimeError(f"no se pudo abrir la cámara {self.index}")
 
     def read(self) -> tuple[np.ndarray | None, str | None]:
         ok, frame = self.cap.read()
@@ -79,6 +91,44 @@ class WebcamSource:
 
     def close(self):
         self.cap.release()
+
+
+def camera_names() -> list[str]:
+    """Nombres de las cámaras que ve Windows, en el orden en que suelen quedar los índices de OpenCV."""
+    if os.name != "nt":
+        return []
+    import subprocess
+    cmd = ("Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPClass -in 'Camera','Image' -and "
+           "$_.Status -eq 'OK' } | ForEach-Object { $_.Name }")
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True,
+                             timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return [line.strip() for line in out.stdout.splitlines() if line.strip()]
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def list_cameras(in_use: dict | None = None, max_index: int = MAX_CAMERAS) -> list[dict]:
+    """[{index, name, width, height, in_use}] de las cámaras que abren. La que usa el vivo no se reabre:
+    se informa con la resolución que está dando (in_use)."""
+    names = camera_names()
+    out = []
+    for i in range(max_index):
+        if in_use and in_use.get("index") == i:
+            out.append({"index": i, "width": in_use.get("width"), "height": in_use.get("height"), "in_use": True})
+            continue
+        cap = _capture(i)
+        try:
+            if not cap.isOpened():
+                continue
+            ok, frame = cap.read()
+            h, w = frame.shape[:2] if ok else (int(cap.get(4)), int(cap.get(3)))
+            out.append({"index": i, "width": int(w), "height": int(h), "in_use": False})
+        finally:
+            cap.release()
+    for cam in out:   # mismo número de nombres que de cámaras: se asignan en orden; si no, "Cámara n"
+        cam["name"] = names[cam["index"]] if len(names) == len(out) and cam["index"] < len(names)             else f"Cámara {cam['index']}"
+    return out
 
 
 def open_source(cfg: dict):
@@ -168,6 +218,13 @@ class Live:
         while self.jpeg is None and time.monotonic() < t_end:
             time.sleep(0.02)
         return self.jpeg is not None
+
+    def camera_in_use(self) -> dict | None:
+        """La cámara que está usando el vivo, con la resolución que da (para /live/cameras)."""
+        if not self.running or self.cfg["source"] != "webcam" or self.frame is None:
+            return None
+        h, w = self.frame.shape[:2]
+        return {"index": self.cfg["webcam"], "width": w, "height": h}
 
     def status(self) -> dict:
         return {**self.cfg, "running": self.running, "busy": self._busy.locked(), "frames": self.frames,
