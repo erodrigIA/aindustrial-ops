@@ -10,6 +10,8 @@ imagen anotada aparte. Las claves y los estados van en inglés: son datos para m
 """
 from __future__ import annotations
 
+import importlib.util
+import logging
 import os
 import time
 from pathlib import Path
@@ -33,6 +35,34 @@ MARGIN = 0.08      # igual que crop_screws_from_ls.py
 IMGSZ = 1024       # igual que el entrenamiento de YOLO (notebook 02)
 YOLO_CONF = 0.25   # confianza mínima de "esto es un tornillo"
 THRESHOLD = 0.5    # Anomalib normaliza el score: >= 0.5 es anomalía (NOK)
+
+# Backend de YOLO (F4): openvino por defecto si existe el modelo exportado; si no, torch con warning.
+# Se elige con INFERENCE_BACKEND=torch|openvino o con detector.backend en la receta.
+TORCH, OPENVINO = "torch", "openvino"
+BACKENDS = (TORCH, OPENVINO)
+log = logging.getLogger("aindustrial.pipeline")
+
+
+def openvino_dir(pt_path) -> Path:
+    """Carpeta que deja `yolo export format=openvino`: <nombre>_openvino_model junto al .pt."""
+    pt_path = Path(pt_path)
+    return pt_path.with_name(f"{pt_path.stem}_openvino_model")
+
+
+def resolve_backend(requested: str | None, yolo_path) -> tuple[str, Path, str | None]:
+    """(backend, modelo de YOLO a cargar, aviso). Pedido: argumento, si no INFERENCE_BACKEND, si no openvino."""
+    want = (requested or os.environ.get("INFERENCE_BACKEND") or OPENVINO).strip().lower()
+    if want not in BACKENDS:
+        return TORCH, Path(yolo_path), f"backend desconocido {want!r}: se usa torch"
+    if want == TORCH:
+        return TORCH, Path(yolo_path), None
+    ov_dir = openvino_dir(yolo_path)
+    if not (ov_dir / f"{Path(yolo_path).stem}.xml").exists():
+        return TORCH, Path(yolo_path), f"no está el modelo OpenVINO {ov_dir.name}: se usa torch"
+    if importlib.util.find_spec("openvino") is None:
+        return TORCH, Path(yolo_path), "openvino no está instalado: se usa torch"
+    return OPENVINO, ov_dir, None
+
 
 GREEN, RED, WHITE = (0, 170, 0), (0, 0, 230), (255, 255, 255)
 # Textos de la franja superior. cv2.putText no dibuja acentos: solo ASCII.
@@ -64,23 +94,28 @@ def expand_box(x0, y0, x1, y1, W, H, margin=MARGIN):  # noqa: N803
 
 class Inspector:
     def __init__(self, yolo_path=YOLO_PATH, patchcore_path=PATCHCORE_PATH, threshold=THRESHOLD,
-                 device="cpu", imgsz=IMGSZ, conf=YOLO_CONF, margin=MARGIN, product="screws", recipe_version=1):
-        self.yolo = YOLO(str(yolo_path))
-        self.patchcore = TorchInferencer(path=patchcore_path, device=device)
+                 device="cpu", imgsz=IMGSZ, conf=YOLO_CONF, margin=MARGIN, product="screws", recipe_version=1,
+                 backend: str | None = None):
+        self.backend, yolo_model, warning = resolve_backend(backend, yolo_path)
+        if warning:
+            log.warning("YOLO: %s", warning)
+        self.yolo = YOLO(str(yolo_model), task="detect")
+        self.patchcore = TorchInferencer(path=patchcore_path, device=device)  # PatchCore sigue en torch (ver BACKLOG)
         self.threshold, self.device = threshold, device
         self.imgsz, self.conf, self.margin = imgsz, conf, margin
         self.version = {"product": product, "recipe_version": recipe_version,
                         "yolo": Path(yolo_path).name, "patchcore": Path(patchcore_path).name,
-                        "threshold": threshold}
+                        "threshold": threshold, "backends": {"yolo": self.backend, "patchcore": TORCH}}
 
     @classmethod
-    def from_recipe(cls, recipe: dict, device="cpu"):
+    def from_recipe(cls, recipe: dict, device="cpu", backend: str | None = None):
         """Crea el Inspector a partir de una receta de recipes/<producto>.yaml."""
         d, a = recipe["detector"], recipe["anomaly"]
+        backend = backend or d.get("backend")
         return cls(ROOT / d["model"], ROOT / a["model"], threshold=a.get("threshold", THRESHOLD),
                    device=device, imgsz=d.get("imgsz", IMGSZ), conf=d.get("conf", YOLO_CONF),
                    margin=a.get("crop_margin", MARGIN), product=recipe["id"],
-                   recipe_version=recipe.get("version", 1))
+                   recipe_version=recipe.get("version", 1), backend=backend)
 
     def inspect(self, image_bgr: np.ndarray, draw: bool = True, labels: dict | None = None):
         """Inspecciona una foto. Devuelve (resultado, imagen_anotada_bgr).
@@ -123,6 +158,7 @@ class Inspector:
             "timing_ms": {"yolo": round((t1 - t0) * 1000, 1),
                           "patchcore": round((t2 - t1) * 1000, 1),
                           "total": round((t2 - t0) * 1000, 1)},
+            "backend": self.backend,
             "model": self.version,
         }
         if draw:
