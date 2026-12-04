@@ -18,7 +18,9 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import torch
 from PIL import Image, ImageStat
+from torchvision.transforms.v2.functional import resize, to_dtype, to_image
 
 # El .pt de PatchCore se guarda con pickle; Anomalib exige este permiso explícito.
 # Es seguro porque el modelo lo entrenaste vos en Colab.
@@ -35,6 +37,7 @@ MARGIN = 0.08      # igual que crop_screws_from_ls.py
 IMGSZ = 1024       # igual que el entrenamiento de YOLO (notebook 02)
 YOLO_CONF = 0.25   # confianza mínima de "esto es un tornillo"
 THRESHOLD = 0.5    # Anomalib normaliza el score: >= 0.5 es anomalía (NOK)
+RESIZE = 256       # entrada de PatchCore (igual que el entrenamiento en Colab)
 
 # Backend de YOLO (F4): openvino por defecto si existe el modelo exportado; si no, torch con warning.
 # Se elige con INFERENCE_BACKEND=torch|openvino o con detector.backend en la receta.
@@ -85,6 +88,17 @@ def square_pad(im: Image.Image) -> tuple[Image.Image, tuple[int, int]]:
     return canvas, offset
 
 
+def patchcore_input(square: Image.Image, size: int = RESIZE) -> torch.Tensor:
+    """Tensor que entra a PatchCore en cualquier backend: float 0..1, [1,3,size,size].
+
+    Mismo resize que el entrenamiento (torchvision con antialias=True). No lo cambies por el de PIL
+    ni por antialias=False: Anomalib, al exportar, usa Resize(antialias=False) y con recortes grandes
+    el score se corre (p. ej. 0.838 contra 0.759). La normalización ImageNet la hace el modelo.
+    """
+    x = to_dtype(to_image(square), torch.float32, scale=True)
+    return resize(x, [size, size], antialias=True).unsqueeze(0)
+
+
 def expand_box(x0, y0, x1, y1, W, H, margin=MARGIN):  # noqa: N803
     """Agrega el margen alrededor de la caja de YOLO, sin salirse de la foto."""
     mx, my = (x1 - x0) * margin, (y1 - y0) * margin
@@ -95,13 +109,13 @@ def expand_box(x0, y0, x1, y1, W, H, margin=MARGIN):  # noqa: N803
 class Inspector:
     def __init__(self, yolo_path=YOLO_PATH, patchcore_path=PATCHCORE_PATH, threshold=THRESHOLD,
                  device="cpu", imgsz=IMGSZ, conf=YOLO_CONF, margin=MARGIN, product="screws", recipe_version=1,
-                 backend: str | None = None):
+                 backend: str | None = None, resize: int = RESIZE):
         self.backend, yolo_model, warning = resolve_backend(backend, yolo_path)
         if warning:
             log.warning("YOLO: %s", warning)
         self.yolo = YOLO(str(yolo_model), task="detect")
         self.patchcore = TorchInferencer(path=patchcore_path, device=device)  # PatchCore sigue en torch (ver BACKLOG)
-        self.threshold, self.device = threshold, device
+        self.threshold, self.device, self.resize = threshold, device, resize
         self.imgsz, self.conf, self.margin = imgsz, conf, margin
         self.version = {"product": product, "recipe_version": recipe_version,
                         "yolo": Path(yolo_path).name, "patchcore": Path(patchcore_path).name,
@@ -115,7 +129,8 @@ class Inspector:
         return cls(ROOT / d["model"], ROOT / a["model"], threshold=a.get("threshold", THRESHOLD),
                    device=device, imgsz=d.get("imgsz", IMGSZ), conf=d.get("conf", YOLO_CONF),
                    margin=a.get("crop_margin", MARGIN), product=recipe["id"],
-                   recipe_version=recipe.get("version", 1), backend=backend)
+                   recipe_version=recipe.get("version", 1), backend=backend,
+                   resize=a.get("resize", RESIZE))
 
     def inspect(self, image_bgr: np.ndarray, draw: bool = True, labels: dict | None = None):
         """Inspecciona una foto. Devuelve (resultado, imagen_anotada_bgr).
@@ -136,7 +151,7 @@ class Inspector:
             box = expand_box(*xyxy, W, H, self.margin)
             crop = rgb.crop(box)
             square, offset = square_pad(crop)
-            pred = self.patchcore.predict(square)
+            pred = self.patchcore.predict(patchcore_input(square, self.resize))
             score = float(pred.pred_score.flatten()[0])
             ok = score < self.threshold
             screws.append({"id": i, "box": [int(v) for v in box], "yolo_conf": round(float(conf), 3),
