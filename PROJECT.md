@@ -66,3 +66,6 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 | F3a · MQTT, sesiones y lote en el nodo | hecho | 2026-12-03 | Latido 5 s + Last Will, evento por pieza con outbox (pendiente → enviado), SQLite `data/node.db`, lote auto `SCR-aammdd-nn`; con el broker caído `/predict` sigue y las piezas salen al volver |
 | F4 · OpenVINO para YOLO | hecho | 2026-12-04 | Backend configurable con fallback a torch; YOLO 1.24–1.62× más rápido en CPU; el total no mejoraba porque PatchCore seguía en torch (`results/F4_bench.md`) |
 | F4b · PatchCore en OpenVINO | hecho | 2026-12-04 | GPU Iris Xe → CPU → torch; resize con antialias como el entrenamiento. PatchCore por recorte: torch 664 ms, OV CPU 489 ms, OV GPU 173 ms; AUROC 0.908 / 0.908 / 0.912. Foto con 4–5 tornillos: ~1.3 s contra ~3.5–5.3 s en torch |
+| F5 · inspección en vivo | hecho | 2026-12-04 | `api/live.py`: replay o webcam (índice y 1920×1080 fijos), `/stream` MJPEG, `/trigger`, modo auto, `/live/stats`, `/live/cameras`; la inspección corre fuera del hilo de video. Pendientes en BACKLOG "Pendientes F5" (falsos NOK en vivo) |
+
+**S2 completa (2026-12-04):** F0–F5 cerradas, con F3b de alarmas hecha en QEdge. Queda en BACKLOG la prueba de YOLO en el Jetson (deseable).

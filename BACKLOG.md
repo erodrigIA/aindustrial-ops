@@ -4,10 +4,10 @@
 - [x] F0 · pipeline YOLO + PatchCore con recetas, latencia CPU medida (2026-12-03)
 - [x] F1 · API mínima: /health, /products, /product, /predict (2026-12-03)
 - [x] F3a · MQTT: evento por pieza, latido + Last Will del nodo, SQLite de sesiones, piezas y lote (2026-12-03)
-- [ ] F3b · alarmas de nodos (en QEdge, con el latido y el Last Will)
+- [x] F3b · alarmas de nodos (en QEdge, con el latido y el Last Will) (hecho en QEdge F3, tag f3-cierre)
 - [x] F4 · OpenVINO: YOLO (y PatchCore si sale) y comparación de latencia (bloque 4) (2026-12-04)
 - [x] F4b · PatchCore en OpenVINO (GPU Iris Xe → CPU → torch) y resize con antialias como el entrenamiento (2026-12-04)
-- [ ] F5 · loop en vivo (webcam o replay) + GET /stream MJPEG (bloque 5)
+- [x] F5 · loop en vivo (webcam o replay) + GET /stream MJPEG (bloque 5) (2026-12-04)
 - [ ] Prueba rápida de YOLO en el Jetson (deseable)
 
 ## Después de S2
@@ -15,6 +15,11 @@
 - [ ] Lote externo (desde MES o topic MQTT): `PUT /lot` con `origin: "external"`
 - [ ] Docker y Docker Compose (S6)
 - [ ] TensorRT en el Jetson (S7)
+
+## Pendientes F5
+- [ ] Falsos NOK en vivo: 2 de 3 tornillos buenos marcados NOK. Hipótesis: webcam a 640x480 contra 1920x1080 del entrenamiento (ya se fija 1920x1080 al abrir la cámara: volver a probar). Si sigue, reentrenar PatchCore con `data/raw/ronda2` (20 OK) y recalibrar el umbral con las 10 NOK
+- [ ] Replay manual: la foto cambia rápido (cada `replay_s` s); dejarla quieta hasta el próximo `/trigger`
+- [ ] YOLO OpenVINO cuenta distinto que torch (export fijo 1024x1024): probar `dynamic=True` o `imgsz` [576, 1024]
 
 ## Pendientes de datos y modelos
 - [ ] Segunda tanda de fotos para PatchCore con el protocolo de captura
