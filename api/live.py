@@ -32,6 +32,8 @@ DEFAULTS = {"source": "replay",           # replay | webcam
             "replay_dir": "data/raw/ronda2",
             "replay_s": 3.0,               # replay: segundos por foto
             "webcam": 0,                   # índice de la cámara
+            "width": 1920,                 # resolución que se fija al abrir la cámara (= fotos de entrenamiento)
+            "height": 1080,
             "mode": "manual",              # manual (POST /trigger) | auto (cada auto_s)
             "auto_s": 5.0,
             "fps": 5.0}                    # frames por segundo del stream
@@ -61,23 +63,25 @@ class ReplaySource:
         pass
 
 
-CAM_REQUEST = (1920, 1080)   # se le pide a la cámara; da la mayor que tenga hasta eso (las fotos de entrenamiento: 1920×1080)
+CAM_SIZE = (1920, 1080)      # resolución por defecto al abrir la cámara: la de las fotos de entrenamiento
 MAX_CAMERAS = 4
 
 
-def _capture(index: int):
+def _capture(index: int, size: tuple[int, int] = CAM_SIZE):
     api = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY   # en Windows abre más rápido
     cap = cv2.VideoCapture(int(index), api)
     if cap.isOpened():
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))   # 1080p sin comprimir no entra en USB 2
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)                               # siempre el cuadro más nuevo
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAM_REQUEST[0])
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAM_REQUEST[1])
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(size[0]))
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(size[1]))
     return cap
 
 
 class WebcamSource:
-    """Una cámara por índice, a la mayor resolución que dé hasta 1920×1080. Cada frame es nuevo: no tiene clave.
+    """Una cámara por índice, abierta en la resolución fijada (por defecto 1920×1080, la del entrenamiento).
+    Si la cámara no la da, sigue con la que dé y lo avisa en el log y en GET /live (`resolution`).
+    Cada frame es nuevo: no tiene clave.
 
     Un hilo lee la cámara de corrido y guarda el último cuadro: si se lee más lento de lo que la cámara
     manda (el video va a `fps`), DirectShow entrega cuadros cortados (rayas de colores).
@@ -85,9 +89,9 @@ class WebcamSource:
 
     kind = "webcam"
 
-    def __init__(self, index: int):
-        self.index = int(index)
-        self.cap = _capture(self.index)
+    def __init__(self, index: int, size: tuple[int, int] = CAM_SIZE):
+        self.index, self.size = int(index), (int(size[0]), int(size[1]))
+        self.cap = _capture(self.index, self.size)
         if not self.cap.isOpened():
             raise RuntimeError(f"no se pudo abrir la cámara {self.index}")
         self._frame: np.ndarray | None = None
@@ -100,6 +104,9 @@ class WebcamSource:
         while not self._stop.is_set():
             ok, frame = self.cap.read()
             if ok:
+                if self._frame is None and (frame.shape[1], frame.shape[0]) != self.size:
+                    log.warning("cámara %d: da %dx%d y no %dx%d (las fotos de entrenamiento son 1920x1080)",
+                                self.index, frame.shape[1], frame.shape[0], *self.size)
                 with self._lock:
                     self._frame = frame
             else:
@@ -155,7 +162,7 @@ def list_cameras(in_use: dict | None = None, max_index: int = MAX_CAMERAS) -> li
 
 def open_source(cfg: dict):
     if cfg["source"] == "webcam":
-        return WebcamSource(cfg["webcam"])
+        return WebcamSource(cfg["webcam"], (cfg["width"], cfg["height"]))
     return ReplaySource(cfg["replay_dir"], cfg["replay_s"])
 
 
@@ -195,8 +202,10 @@ class Live:
                 v = float(v)
                 if v <= 0:
                     raise ValueError(f"{k} tiene que ser mayor que 0")
-            if k == "webcam":
+            if k in ("webcam", "width", "height"):
                 v = int(v)
+                if v < 0 or (k != "webcam" and v == 0):
+                    raise ValueError(f"{k} inválido: {v}")
             out[k] = v
         return out
 
@@ -249,8 +258,10 @@ class Live:
         return {"index": self.cfg["webcam"], "width": w, "height": h}
 
     def status(self) -> dict:
+        frame = self.frame
+        resolution = f"{frame.shape[1]}x{frame.shape[0]}" if frame is not None else None
         return {**self.cfg, "running": self.running, "busy": self._busy.locked(), "frames": self.frames,
-                "error": self.error}
+                "resolution": resolution, "error": self.error}
 
     # ---------- hilos ----------
     def _video_loop(self):

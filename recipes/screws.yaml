@@ -28,7 +28,9 @@ live:                           # inspección en vivo (F5); se cambia en calient
   source: replay                # replay | webcam
   replay_dir: data/raw/ronda2   # replay: carpeta en loop
   replay_s: 3                   # replay: segundos por foto
-  webcam: 0                     # webcam: índice
+  webcam: 1                     # webcam: índice (en esta PC: 0 Integrated Webcam, 1 WebCamera USB, la de las fotos)
+  width: 1920                   # webcam: resolución fija al abrirla (= fotos de entrenamiento)
+  height: 1080
   mode: manual                  # manual (POST /trigger) | auto (cada auto_s)
   auto_s: 5
   fps: 5                        # frames por segundo de /stream

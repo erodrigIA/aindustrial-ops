@@ -418,6 +418,8 @@ class LiveIn(BaseModel):
     replay_dir: str | None = None
     replay_s: float | None = None
     webcam: int | None = None
+    width: int | None = None
+    height: int | None = None
     mode: Literal["manual", "auto"] | None = None
     auto_s: float | None = None
     fps: float | None = None

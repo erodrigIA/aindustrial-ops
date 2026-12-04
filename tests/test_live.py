@@ -171,3 +171,46 @@ def test_lista_de_camaras(monkeypatch):
     monkeypatch.setattr(live_mod, "camera_names", lambda: ["solo una"])
     cams = live_mod.list_cameras(in_use={"index": 1, "width": 1920, "height": 1080})
     assert cams[1] == {"index": 1, "width": 1920, "height": 1080, "in_use": True, "name": "Cámara 1"}
+
+
+def test_webcam_con_indice_y_1920x1080(monkeypatch, caplog):
+    """La cámara se abre con el índice de la config y se le fija 1920×1080; si da otra, se avisa."""
+    import logging
+
+    import cv2 as cv
+    import api.live as live_mod
+
+    abiertas = []
+
+    class Cap:
+        def __init__(self, index, api=None):
+            self.index, self.props = index, {}
+            abiertas.append(self)
+
+        def isOpened(self):  # noqa: N802
+            return True
+
+        def set(self, prop, value):
+            self.props[prop] = value
+
+        def read(self):
+            time.sleep(0.01)
+            return True, np.zeros((720, 1280, 3), np.uint8)       # esta cámara no llega a 1080p
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(live_mod.cv2, "VideoCapture", Cap)
+    cfg = {**live_mod.DEFAULTS, "source": "webcam", "webcam": 1}
+    assert (cfg["width"], cfg["height"]) == (1920, 1080)
+    with caplog.at_level(logging.WARNING, logger="aindustrial.live"):
+        src = live_mod.open_source(cfg)
+        time.sleep(0.1)
+        frame, key = src.read()
+        src.close()
+    cap = abiertas[0]
+    assert cap.index == 1 and key is None and frame.shape == (720, 1280, 3)
+    assert cap.props[cv.CAP_PROP_FRAME_WIDTH] == 1920 and cap.props[cv.CAP_PROP_FRAME_HEIGHT] == 1080
+    assert "da 1280x720 y no 1920x1080" in caplog.text
+    with pytest.raises(ValueError):
+        live_mod.Live.validate({"width": 0})
