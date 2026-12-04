@@ -37,3 +37,4 @@
 - Contar bytes publicados por MQTT (payload + overhead aprox.) por pieza y por sesión, y exponerlos en `/sessions`, para el control de consumo de datos en QEdge
 - PatchCore a OpenVINO (F4): la conversión directa del `.pt` falla (`ov.convert_model` traza el LightningModule: "Patchcore is not attached to a Trainer"). Probar convertir el módulo interno `model.model` con entrada 1×3×256×256, o exportar con Anomalib (`engine.export(export_type="openvino")`) desde el checkpoint de Colab
 - OpenVINO ve también la GPU Iris Xe (`GPU`): medir YOLO (y PatchCore si convierte) en GPU contra CPU
+- OpenVINO + torch en el mismo proceso: PatchCore (torch) anda 13–40 % más lento con YOLO en OpenVINO cargado (results/F4_bench.md). Probar `INFERENCE_NUM_THREADS` / `PERFORMANCE_HINT` en el compile de YOLO o `torch.set_num_threads`, y repetir el bench
