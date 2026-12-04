@@ -15,3 +15,5 @@ python-multipart==0.0.34
 httpx==0.29.0
 # MQTT (F3)
 paho-mqtt==2.2.0
+# OpenVINO (F4): backend de inferencia en CPU
+openvino==2026.5.0
