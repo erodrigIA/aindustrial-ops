@@ -105,7 +105,8 @@ def test_lote_auto_al_arrancar_y_manual(nodo):
                                                              "product": "screws"}
     assert c.put("/lot", json={"origin": "manual"}).status_code == 422
     assert c.put("/lot", json={"lot": "X", "origin": "external"}).status_code == 422
-    assert c.get("/health").json()["lot"] == f"{hoy}-02"
+    h = c.get("/health").json()
+    assert h["lot"] == f"{hoy}-02" and h["backend"] == "torch"     # F4
 
 
 def test_predict_abre_una_sesion_y_publica(nodo):
@@ -122,6 +123,7 @@ def test_predict_abre_una_sesion_y_publica(nodo):
     assert len(eventos) == 2
     ev = eventos[0]
     assert ev["qos"] == 1 and not ev["retain"] and "image_b64" not in ev["payload"]
+    assert b["backend"] == "torch" == ev["payload"]["backend"]      # F4: el backend usado viaja en los dos
     assert {ev["payload"][k] for k in ("node_id", "lot", "session_id", "source")} == \
         {"pc-01", b["lot"], "S-0001", "explorer"}
     api_main.state.mqtt._on_publish(client, None, ev["mid"])  # PUBACK simulado
