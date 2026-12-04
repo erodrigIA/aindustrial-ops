@@ -7,3 +7,8 @@ mlruns/
 models/
 config.yaml
 results/s2_inspect/
+
+# Salidas de los notebooks (imágenes y modelos exportados) y restos del driver de la GPU Intel
+notebooks/*_out/
+kernel.errors.txt
+.vscode/
