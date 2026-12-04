@@ -17,3 +17,5 @@ httpx==0.29.0
 paho-mqtt==2.2.0
 # OpenVINO (F4): backend de inferencia en CPU
 openvino==2026.5.0
+# Export de PatchCore a OpenVINO (F4b): Anomalib pasa por ONNX
+onnxscript==0.7.2

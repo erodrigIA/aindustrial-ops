@@ -18,6 +18,10 @@ anomaly:                        # PatchCore: decide OK / NOK de cada pieza
   threshold: 0.5
   crop_margin: 0.08
   square: true
+  resize: 256                   # entrada del modelo (torchvision, antialias=True, como el entrenamiento)
+  backend: openvino             # openvino | torch (INFERENCE_BACKEND lo pisa)
+  devices: [GPU, CPU]           # orden de intento en OpenVINO; si fallan todos, torch
+  openvino_model: models/screws/patchcore_ov/weights/openvino/patchcore_screws_square.xml
 
 camera: {source: 0, fps: 2}     # webcam 0 (bloque 5)
 replay_dir: data/raw            # fotos del Explorador de Datos y del replay
