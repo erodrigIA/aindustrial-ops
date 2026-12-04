@@ -107,6 +107,10 @@ def test_lote_auto_al_arrancar_y_manual(nodo):
     assert c.put("/lot", json={"lot": "X", "origin": "external"}).status_code == 422
     h = c.get("/health").json()
     assert h["lot"] == f"{hoy}-02" and h["backend"] == "torch"     # F4
+    # F4b: backend real de cada modelo en /health, en versions.model y en el latido MQTT (model)
+    assert h["backends"] == {"yolo": "torch", "patchcore": "torch"} == h["versions"]["model"]["backends"]
+    assert h["load"]["seconds"] is not None and h["load"]["warnings"] == []
+    assert api_main.node_status()["model"]["backends"] == h["backends"]
 
 
 def test_predict_abre_una_sesion_y_publica(nodo):
@@ -124,6 +128,7 @@ def test_predict_abre_una_sesion_y_publica(nodo):
     ev = eventos[0]
     assert ev["qos"] == 1 and not ev["retain"] and "image_b64" not in ev["payload"]
     assert b["backend"] == "torch" == ev["payload"]["backend"]      # F4: el backend usado viaja en los dos
+    assert b["model"]["backends"] == ev["payload"]["model"]["backends"] == {"yolo": "torch", "patchcore": "torch"}
     assert {ev["payload"][k] for k in ("node_id", "lot", "session_id", "source")} == \
         {"pc-01", b["lot"], "S-0001", "explorer"}
     api_main.state.mqtt._on_publish(client, None, ev["mid"])  # PUBACK simulado

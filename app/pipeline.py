@@ -15,6 +15,7 @@ import logging
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -39,10 +40,13 @@ YOLO_CONF = 0.25   # confianza mínima de "esto es un tornillo"
 THRESHOLD = 0.5    # Anomalib normaliza el score: >= 0.5 es anomalía (NOK)
 RESIZE = 256       # entrada de PatchCore (igual que el entrenamiento en Colab)
 
-# Backend de YOLO (F4): openvino por defecto si existe el modelo exportado; si no, torch con warning.
-# Se elige con INFERENCE_BACKEND=torch|openvino o con detector.backend en la receta.
+# Backends (F4 YOLO, F4b PatchCore): openvino por defecto si existe el modelo exportado; si no, torch con warning.
+# Se elige con el argumento, si no INFERENCE_BACKEND=torch|openvino, si no `backend` de la receta.
 TORCH, OPENVINO = "torch", "openvino"
 BACKENDS = (TORCH, OPENVINO)
+PATCHCORE_DEVICES = ("GPU", "CPU")                  # orden de intento en OpenVINO; si fallan todos, torch
+OV_CACHE_DIR = ROOT / "models" / "ov_cache"         # la compilación en GPU (~20 s) queda cacheada acá
+EXPORT_HINT = "corré: python scripts/export_patchcore_openvino.py --recipe recipes/<producto>.yaml"
 log = logging.getLogger("aindustrial.pipeline")
 
 
@@ -52,19 +56,76 @@ def openvino_dir(pt_path) -> Path:
     return pt_path.with_name(f"{pt_path.stem}_openvino_model")
 
 
-def resolve_backend(requested: str | None, yolo_path) -> tuple[str, Path, str | None]:
-    """(backend, modelo de YOLO a cargar, aviso). Pedido: argumento, si no INFERENCE_BACKEND, si no openvino."""
-    want = (requested or os.environ.get("INFERENCE_BACKEND") or OPENVINO).strip().lower()
+def resolve_backend(requested: str | None, model_path, ov_model=None,
+                    default: str | None = None) -> tuple[str, Path, str | None]:
+    """(backend, modelo a cargar, aviso). Pedido: argumento, si no INFERENCE_BACKEND, si no default, si no openvino.
+
+    ov_model: el .xml exportado. Sin él se busca la carpeta de YOLO (<nombre>_openvino_model junto al .pt).
+    """
+    want = (requested or os.environ.get("INFERENCE_BACKEND") or default or OPENVINO).strip().lower()
     if want not in BACKENDS:
-        return TORCH, Path(yolo_path), f"backend desconocido {want!r}: se usa torch"
+        return TORCH, Path(model_path), f"backend desconocido {want!r}: se usa torch"
     if want == TORCH:
-        return TORCH, Path(yolo_path), None
-    ov_dir = openvino_dir(yolo_path)
-    if not (ov_dir / f"{Path(yolo_path).stem}.xml").exists():
-        return TORCH, Path(yolo_path), f"no está el modelo OpenVINO {ov_dir.name}: se usa torch"
+        return TORCH, Path(model_path), None
+    if ov_model is None:
+        ov_dir = openvino_dir(model_path)
+        found, target, name = (ov_dir / f"{Path(model_path).stem}.xml").exists(), ov_dir, ov_dir.name
+        missing = f"no está el modelo OpenVINO {name}: se usa torch"
+    else:
+        found, target = Path(ov_model).exists(), Path(ov_model)
+        missing = f"no está el modelo OpenVINO {target.name}: se usa torch ({EXPORT_HINT})"
+    if not found:
+        return TORCH, Path(model_path), missing
     if importlib.util.find_spec("openvino") is None:
-        return TORCH, Path(yolo_path), "openvino no está instalado: se usa torch"
-    return OPENVINO, ov_dir, None
+        return TORCH, Path(model_path), "openvino no está instalado: se usa torch"
+    return OPENVINO, target, None
+
+
+class OpenVinoPatchcore:
+    """PatchCore exportado (.xml) y compilado en un dispositivo. Misma interfaz que TorchInferencer.predict.
+
+    Entra el tensor de patchcore_input ([1,3,256,256], 0..1); la normalización está adentro del grafo.
+    El pred_score ya viene normalizado como en torch (0..1, umbral 0.5).
+    """
+
+    def __init__(self, compiled, device: str):
+        self.compiled, self.device = compiled, device
+
+    def predict(self, x):
+        out = self.compiled(x.numpy() if isinstance(x, torch.Tensor) else x)
+        return SimpleNamespace(pred_score=torch.from_numpy(np.asarray(out["pred_score"])),
+                               anomaly_map=torch.from_numpy(np.asarray(out["anomaly_map"])))
+
+
+def load_patchcore(pt_path, ov_model=None, devices=PATCHCORE_DEVICES, requested: str | None = None,
+                   default: str | None = None, device: str = "cpu", size: int = 256, core=None):
+    """Carga PatchCore: OpenVINO en el primer dispositivo de `devices` que compile e infiera; si no, torch.
+
+    Devuelve (modelo, etiqueta del backend real: "openvino:GPU" | "openvino:CPU" | "torch", avisos).
+    Cada intento compila y hace una inferencia de prueba; si falla, se loguea el motivo y sigue con el próximo.
+    """
+    backend, xml, warning = resolve_backend(requested, pt_path, ov_model=ov_model or Path(pt_path).with_suffix(".xml"),
+                                            default=default)
+    notes = [warning] if warning else []
+    if backend == OPENVINO:
+        if core is None:
+            import openvino as ov
+            core = ov.Core()
+            OV_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            core.set_property({"CACHE_DIR": str(OV_CACHE_DIR)})
+        probe = np.zeros((1, 3, size, size), np.float32)
+        for dev in devices:
+            dev = str(dev).upper()
+            try:
+                model = OpenVinoPatchcore(core.compile_model(str(xml), dev), dev)
+                model.predict(probe)
+                return model, f"{OPENVINO}:{dev}", notes
+            except Exception as e:  # noqa: BLE001  el motivo queda en el log y en /health
+                notes.append(f"OpenVINO {dev} falló: {str(e).strip().splitlines()[0][:200] if str(e).strip() else type(e).__name__}")
+        notes.append("ningún dispositivo de OpenVINO anduvo: se usa torch")
+    for note in notes:
+        log.warning("PatchCore: %s", note)
+    return TorchInferencer(path=pt_path, device=device), TORCH, notes
 
 
 GREEN, RED, WHITE = (0, 170, 0), (0, 0, 230), (255, 255, 255)
@@ -109,28 +170,41 @@ def expand_box(x0, y0, x1, y1, W, H, margin=MARGIN):  # noqa: N803
 class Inspector:
     def __init__(self, yolo_path=YOLO_PATH, patchcore_path=PATCHCORE_PATH, threshold=THRESHOLD,
                  device="cpu", imgsz=IMGSZ, conf=YOLO_CONF, margin=MARGIN, product="screws", recipe_version=1,
-                 backend: str | None = None, resize: int = RESIZE):
-        self.backend, yolo_model, warning = resolve_backend(backend, yolo_path)
+                 backend: str | None = None, resize: int = RESIZE, yolo_default: str | None = None,
+                 patchcore_backend: str | None = None, patchcore_default: str | None = None,
+                 openvino_model=None, devices=PATCHCORE_DEVICES):
+        t0 = time.perf_counter()
+        self.backend, yolo_model, warning = resolve_backend(backend, yolo_path, default=yolo_default)
+        self.notes = [f"YOLO: {warning}"] if warning else []
         if warning:
             log.warning("YOLO: %s", warning)
         self.yolo = YOLO(str(yolo_model), task="detect")
-        self.patchcore = TorchInferencer(path=patchcore_path, device=device)  # PatchCore sigue en torch (ver BACKLOG)
+        # ultralytics corre el IR de OpenVINO en CPU con device="cpu"
+        yolo_label = f"{OPENVINO}:CPU" if self.backend == OPENVINO else TORCH
+        self.patchcore, pc_label, pc_notes = load_patchcore(
+            patchcore_path, ov_model=openvino_model, devices=devices,
+            requested=patchcore_backend or backend, default=patchcore_default, device=device, size=resize)
+        self.notes += [f"PatchCore: {n}" for n in pc_notes]
+        self.backends = {"yolo": yolo_label, "patchcore": pc_label}
+        self.load_s = round(time.perf_counter() - t0, 1)
         self.threshold, self.device, self.resize = threshold, device, resize
         self.imgsz, self.conf, self.margin = imgsz, conf, margin
         self.version = {"product": product, "recipe_version": recipe_version,
                         "yolo": Path(yolo_path).name, "patchcore": Path(patchcore_path).name,
-                        "threshold": threshold, "backends": {"yolo": self.backend, "patchcore": TORCH}}
+                        "threshold": threshold, "backends": self.backends}
 
     @classmethod
     def from_recipe(cls, recipe: dict, device="cpu", backend: str | None = None):
         """Crea el Inspector a partir de una receta de recipes/<producto>.yaml."""
         d, a = recipe["detector"], recipe["anomaly"]
-        backend = backend or d.get("backend")
         return cls(ROOT / d["model"], ROOT / a["model"], threshold=a.get("threshold", THRESHOLD),
                    device=device, imgsz=d.get("imgsz", IMGSZ), conf=d.get("conf", YOLO_CONF),
                    margin=a.get("crop_margin", MARGIN), product=recipe["id"],
                    recipe_version=recipe.get("version", 1), backend=backend,
-                   resize=a.get("resize", RESIZE))
+                   resize=a.get("resize", RESIZE), yolo_default=d.get("backend"),
+                   patchcore_default=a.get("backend"),
+                   openvino_model=ROOT / a["openvino_model"] if a.get("openvino_model") else None,
+                   devices=a.get("devices", PATCHCORE_DEVICES))
 
     def inspect(self, image_bgr: np.ndarray, draw: bool = True, labels: dict | None = None):
         """Inspecciona una foto. Devuelve (resultado, imagen_anotada_bgr).

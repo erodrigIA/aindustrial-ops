@@ -207,6 +207,9 @@ def health():
         "session_id": state.session_id,
         "models_loaded": insp is not None,
         "backend": insp.backend if insp is not None else None,
+        "backends": getattr(insp, "backends", None) if insp is not None else None,
+        "load": {"seconds": getattr(insp, "load_s", None), "warnings": getattr(insp, "notes", [])}
+        if insp is not None else None,
         "error": state.error,
         "mqtt": _mqtt_counts(),
         "versions": {
@@ -215,6 +218,7 @@ def health():
             "torch": _lib_version("torch"),
             "ultralytics": _lib_version("ultralytics"),
             "anomalib": _lib_version("anomalib"),
+            "openvino": _lib_version("openvino"),
         },
     }
 

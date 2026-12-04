@@ -66,10 +66,12 @@ class OkCode:
 class FakeInspector:
     """Devuelve siempre el mismo resultado; status configurable."""
 
-    def __init__(self, status="OK", backend="torch"):
+    def __init__(self, status="OK", backend="torch", patchcore="torch"):
         self.status, self.backend = status, backend
+        self.backends = {"yolo": "openvino:CPU" if backend == "openvino" else backend, "patchcore": patchcore}
+        self.load_s, self.notes = 0.1, []
         self.version = {"product": "screws", "recipe_version": 1, "yolo": "fake.pt",
-                        "patchcore": "fake.pt", "threshold": 0.5}
+                        "patchcore": "fake.pt", "threshold": 0.5, "backends": self.backends}
 
     def inspect(self, img, draw=True, labels=None):
         nok = 1 if self.status == "NOK" else 0
