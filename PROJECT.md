@@ -10,6 +10,7 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 ## Arquitectura
 - `app/pipeline.py` · `Inspector`: el único núcleo de inspección (lo usan el script, la API y el loop en vivo).
 - `app/recipes.py` + `recipes/<producto>.yaml`: un producto = una receta (modelos, umbral, cámara, carpeta de fotos). Modelos en `models/<producto>/` (no van a git).
+- Backends (F4, F4b): YOLO en OpenVINO CPU si está `<modelo>_openvino_model/`; PatchCore en OpenVINO según `anomaly.devices` (GPU → CPU) con el `.xml` de `anomaly.openvino_model` (`scripts/export_patchcore_openvino.py`) y caché de compilación en `models/ov_cache`. Si falla, torch con warning. PatchCore recibe siempre el recorte cuadrado con resize 256 de torchvision `antialias=True`, como en el entrenamiento.
 - `api/main.py` · FastAPI: la **única puerta** a los modelos. La app QEdge (repo `qedge`) es un cliente HTTP.
 - `api/store.py` · SQLite en `data/node.db` (sesiones, piezas, lotes; outbox MQTT) e imagen anotada de cada pieza en `data/pieces/<session_id>/<piece_id>.jpg`.
 - `api/mqtt.py` · paho-mqtt 2.x: latido con Last Will y un evento por pieza (outbox con reintentos). Sin broker, la API sigue andando.
@@ -19,9 +20,10 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 > QEdge copia esta sección tal cual. Claves en inglés; `ts` en ISO 8601 con zona.
 
 **Endpoints**
-- `GET /health` → `status` (ok|degraded), `node_id`, `product`, `lot`, `session_id` (abierta o null), `models_loaded`, `error` (motivo del degraded o null), `mqtt{connected, pending, error}`, `versions{api, model, torch, ultralytics, anomalib}`.
+- `GET /health` → `status` (ok|degraded), `node_id`, `product`, `lot`, `session_id` (abierta o null), `models_loaded`, `backend` (el de YOLO: torch|openvino), `backends{yolo, patchcore}` (igual que en `model`), `load{seconds, warnings[]}` (carga de modelos al arrancar y avisos de fallback, o null), `error` (motivo del degraded o null), `mqtt{connected, pending, error}`, `versions{api, model, torch, ultralytics, anomalib, openvino}`.
+- `model` (en `/health` → `versions`, `/predict` y el latido MQTT) = `{product, recipe_version, yolo, patchcore, threshold, backends}`; `backends` es el backend real de cada modelo: `"torch"`, `"openvino:CPU"` o `"openvino:GPU"` (por ejemplo `{"yolo": "openvino:CPU", "patchcore": "openvino:GPU"}`).
 - `GET /products` · `GET /product` (receta activa + `threshold`) · `PUT /product {"id"}`: 404 si no existe la receta · 409 si faltan modelos · 500 si fallan al cargar (sigue el anterior). Si cambia el producto, la sesión se cierra y el lote vuelve a auto.
-- `POST /predict` (multipart `file`, `?lang=es|en`, `?source=explorer|replay|webcam`, default `explorer`) → `status` (OK|NOK|EMPTY), `n_screws`, `n_nok`, `screws[{id, box, yolo_conf, score, ok}]`, `timing_ms{yolo, patchcore, total}`, `model{product, recipe_version, yolo, patchcore, threshold}`, `piece_id`, `node_id`, `ts`, `lot`, `session_id`, `source`, `record_id` (id de la pieza en la base), `mqtt_status` (pendiente|enviado|error; casi siempre `pendiente` en la respuesta porque el PUBACK llega después), `image_b64`.
+- `POST /predict` (multipart `file`, `?lang=es|en`, `?source=explorer|replay|webcam`, default `explorer`) → `status` (OK|NOK|EMPTY), `n_screws`, `n_nok`, `screws[{id, box, yolo_conf, score, ok}]`, `timing_ms{yolo, patchcore, total}`, `backend`, `model{product, recipe_version, yolo, patchcore, threshold, backends}`, `piece_id`, `node_id`, `ts`, `lot`, `session_id`, `source`, `record_id` (id de la pieza en la base), `mqtt_status` (pendiente|enviado|error; casi siempre `pendiente` en la respuesta porque el PUBACK llega después), `image_b64`.
   Errores: 400 imagen ilegible · 422 fuente desconocida · 503 sin modelos · 500 `{status: "NOK", error, piece_id, node_id, ts, lot, session_id, source, record_id, mqtt_status}` si falla la inferencia (también se guarda y se publica).
 - `GET /lot` → `{lot, origin: auto|manual, product}` · `PUT /lot {"lot": "...", "origin": "manual"}` o `{"origin": "auto"}` (genera el siguiente). 422 sin lote en manual · 409 sin producto. Si cambia el lote, la sesión se cierra.
   Lote auto: `<lot_prefix de la receta>-aammdd-nn` (por ejemplo `SCR-261203-01`), `nn` arranca en 01 por día y producto. Al reiniciar la API se retoma el último lote del día.
@@ -42,7 +44,7 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 - `{prefix}/inspeccion/lote` · **no retained**, modo `lote`: cada `pub_s` s, si hay pendientes, un mensaje `{"node_id", "ts", "n", "piezas": [evento + "record_id", …]}` (hasta 200 por mensaje, en orden).
 - Outbox (store-and-forward): la pieza se guarda `pendiente` en `node.db` antes de publicarse y pasa a `enviado` con el PUBACK. Se vacía en orden de id y de a un vaciado por vez: una pieza nueva no se adelanta a las que esperan y una pieza en vuelo no se vuelve a mandar. Sin broker no se cuentan intentos (espera y sale al reconectar). Si `publish` falla o no llega el PUBACK en 10 s, cuenta un intento y se reintenta cada 10 s; a los 5 queda `error` con el motivo.
 
-**Arranque:** `uvicorn api.main:app --port 8000` · variables (default): `QEDGE_PRODUCT` (screws), `NODE_ID` (pc-01), `API_URL` (http://localhost:8000), `MQTT_HOST` (localhost), `MQTT_PORT` (1883), `MQTT_PREFIX` (planta/linea1), `HEARTBEAT_S` (5), `DATA_DIR` (data).
+**Arranque:** `uvicorn api.main:app --port 8000` · variables (default): `INFERENCE_BACKEND` (sin definir: el `backend` de la receta, si no openvino; `torch` fuerza torch en los dos modelos), `QEDGE_PRODUCT` (screws), `NODE_ID` (pc-01), `API_URL` (http://localhost:8000), `MQTT_HOST` (localhost), `MQTT_PORT` (1883), `MQTT_PREFIX` (planta/linea1), `HEARTBEAT_S` (5), `DATA_DIR` (data).
 
 ## Reglas
 - Claves de datos en inglés; textos para personas en ES/EN.
@@ -56,3 +58,5 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 | F0 · pipeline + recetas | hecho | 2026-12-03 | CPU: total ~1.3–2.0 s con 2 tornillos; PatchCore ≈ 0.5–0.8 s por tornillo. `app/compat.py` carga el .pt de Colab en Windows |
 | F1 · API mínima | hecho | 2026-12-03 | `api/main.py`; `/predict` ≈ 1.07 s ida y vuelta con 2 tornillos (en línea con F0); degraded + 503 sin modelos · después del cierre: la franja de una foto OK ya no dice "NOK 0" (`f32b100`, pedido desde QEdge F2) |
 | F3a · MQTT, sesiones y lote en el nodo | hecho | 2026-12-03 | Latido 5 s + Last Will, evento por pieza con outbox (pendiente → enviado), SQLite `data/node.db`, lote auto `SCR-aammdd-nn`; con el broker caído `/predict` sigue y las piezas salen al volver |
+| F4 · OpenVINO para YOLO | hecho | 2026-12-04 | Backend configurable con fallback a torch; YOLO 1.24–1.62× más rápido en CPU; el total no mejoraba porque PatchCore seguía en torch (`results/F4_bench.md`) |
+| F4b · PatchCore en OpenVINO | hecho | 2026-12-04 | GPU Iris Xe → CPU → torch; resize con antialias como el entrenamiento. PatchCore por recorte: torch 664 ms, OV CPU 489 ms, OV GPU 173 ms; AUROC 0.908 / 0.908 / 0.912. Foto con 4–5 tornillos: ~1.3 s contra ~3.5–5.3 s en torch |

@@ -5,7 +5,8 @@
 - [x] F1 · API mínima: /health, /products, /product, /predict (2026-12-03)
 - [x] F3a · MQTT: evento por pieza, latido + Last Will del nodo, SQLite de sesiones, piezas y lote (2026-12-03)
 - [ ] F3b · alarmas de nodos (en QEdge, con el latido y el Last Will)
-- [ ] F4 · OpenVINO: YOLO (y PatchCore si sale) y comparación de latencia (bloque 4)
+- [x] F4 · OpenVINO: YOLO (y PatchCore si sale) y comparación de latencia (bloque 4) (2026-12-04)
+- [x] F4b · PatchCore en OpenVINO (GPU Iris Xe → CPU → torch) y resize con antialias como el entrenamiento (2026-12-04)
 - [ ] F5 · loop en vivo (webcam o replay) + GET /stream MJPEG (bloque 5)
 - [ ] Prueba rápida de YOLO en el Jetson (deseable)
 
@@ -35,6 +36,8 @@
 - Id de sesión `S-0001` es por base local; con varios nodos, en el central conviene `node_id` + id
 - Piezas con el mismo nombre en una sesión (p. ej. `WIN_20261203_01.jpg` subida dos veces) aparecen dos veces con el mismo `piece_id`; la imagen no se pisa (se guarda como `-2.jpg`), pero conviene renombrar el `piece_id` (`…-2`) o reemplazar la pieza anterior. Definir cuál
 - Contar bytes publicados por MQTT (payload + overhead aprox.) por pieza y por sesión, y exponerlos en `/sessions`, para el control de consumo de datos en QEdge
-- PatchCore a OpenVINO (F4): la conversión directa del `.pt` falla (`ov.convert_model` traza el LightningModule: "Patchcore is not attached to a Trainer"). Probar convertir el módulo interno `model.model` con entrada 1×3×256×256, o exportar con Anomalib (`engine.export(export_type="openvino")`) desde el checkpoint de Colab
-- OpenVINO ve también la GPU Iris Xe (`GPU`): medir YOLO (y PatchCore si convierte) en GPU contra CPU
+- [x] PatchCore a OpenVINO (hecho en F4b con `model.to_openvino` de Anomalib): la conversión directa del `.pt` falla (`ov.convert_model` traza el LightningModule: "Patchcore is not attached to a Trainer"). Probar convertir el módulo interno `model.model` con entrada 1×3×256×256, o exportar con Anomalib (`engine.export(export_type="openvino")`) desde el checkpoint de Colab
+- [x] OpenVINO ve también la GPU Iris Xe (`GPU`): PatchCore medido en F4b (173 ms por recorte contra 489 ms en CPU). Falta YOLO en GPU
 - OpenVINO + torch en el mismo proceso: PatchCore (torch) anda 13–40 % más lento con YOLO en OpenVINO cargado (results/F4_bench.md). Probar `INFERENCE_NUM_THREADS` / `PERFORMANCE_HINT` en el compile de YOLO o `torch.set_num_threads`, y repetir el bench
+- YOLO OpenVINO vs torch cuenta distinto (F4b): en `WIN_20261202_12_07_33_Pro.jpg` OpenVINO ve 4 tornillos y torch 5 (conf 0.195 contra 0.261, umbral 0.25), y las confianzas se corren unas centésimas. Probable: el export quedó fijo en 1024×1024 y el `.pt` usa un relleno mínimo según la forma de la foto. Probar export con `dynamic=True` o `imgsz` con la forma de la foto, y contar tornillos (no solo OK/NOK) en `bench_backends.py`
+- Al compilar en GPU, el driver de Intel dejó `notebooks/kernel.errors.txt` (error de IGC con algún modelo de man_02). Con el PatchCore exportado no pasó; si vuelve a aparecer, anotar con qué modelo
