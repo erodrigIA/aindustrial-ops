@@ -34,3 +34,4 @@
 - Probar Ctrl+C real en una consola (en F3 se probó el mismo apagado con `should_exit`)
 - Id de sesión `S-0001` es por base local; con varios nodos, en el central conviene `node_id` + id
 - Piezas con el mismo nombre en una sesión (p. ej. `WIN_20261203_01.jpg` subida dos veces) aparecen dos veces con el mismo `piece_id`; la imagen no se pisa (se guarda como `-2.jpg`), pero conviene renombrar el `piece_id` (`…-2`) o reemplazar la pieza anterior. Definir cuál
+- Contar bytes publicados por MQTT (payload + overhead aprox.) por pieza y por sesión, y exponerlos en `/sessions`, para el control de consumo de datos en QEdge
