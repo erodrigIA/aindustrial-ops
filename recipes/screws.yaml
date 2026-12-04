@@ -24,4 +24,12 @@ anomaly:                        # PatchCore: decide OK / NOK de cada pieza
   openvino_model: models/screws/patchcore_ov/weights/openvino/patchcore_screws_square.xml
 
 camera: {source: 0, fps: 2}     # webcam 0 (bloque 5)
+live:                           # inspección en vivo (F5); se cambia en caliente con PUT /live
+  source: replay                # replay | webcam
+  replay_dir: data/raw/ronda2   # replay: carpeta en loop
+  replay_s: 3                   # replay: segundos por foto
+  webcam: 0                     # webcam: índice
+  mode: manual                  # manual (POST /trigger) | auto (cada auto_s)
+  auto_s: 5
+  fps: 5                        # frames por segundo de /stream
 replay_dir: data/raw            # fotos del Explorador de Datos y del replay
