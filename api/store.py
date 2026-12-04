@@ -185,9 +185,15 @@ class Store:
         return self._one("SELECT * FROM pieces WHERE id=?", (pid,))
 
     def session_pieces(self, sid: str) -> list[dict]:
-        return self._all("SELECT id, session_id, piece_id, ts, status, n_parts, n_nok, total_ms, "
-                         "image_path, mqtt_status, mqtt_attempts, mqtt_error FROM pieces "
+        """Piezas de la sesión. `backend` y `backends` salen del JSON guardado (null en piezas de antes de F4b)."""
+        rows = self._all("SELECT id, session_id, piece_id, ts, status, n_parts, n_nok, total_ms, "
+                         "image_path, mqtt_status, mqtt_attempts, mqtt_error, "
+                         "json_extract(json, '$.backend') AS backend, "
+                         "json_extract(json, '$.model.backends') AS backends FROM pieces "
                          "WHERE session_id=? ORDER BY id", (sid,))
+        for r in rows:
+            r["backends"] = json.loads(r["backends"]) if r["backends"] else None
+        return rows
 
     def image_file(self, pid: int) -> Path | None:
         p = self.piece(pid)

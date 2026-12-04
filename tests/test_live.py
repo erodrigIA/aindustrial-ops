@@ -91,6 +91,9 @@ def test_trigger_inspecciona_el_frame_actual_y_pasa_por_la_outbox(vivo):
     assert s["session_id"] == b["session_id"]
     assert s["last"]["piece_id"] == "a" and s["last"]["backend"] == "openvino"
     assert s["last"]["backends"] == {"yolo": "openvino:CPU", "patchcore": "torch"}
+    assert s["last"]["screws"][0]["box"] == [0, 0, 10, 10]          # QEdge recorta el heatmap con la caja
+    piezas = c.get(f"/sessions/{b['session_id']}/pieces").json()
+    assert piezas[0]["backend"] == "openvino" and piezas[0]["backends"] == s["last"]["backends"]
 
 
 def test_put_live_invalido(vivo, tmp_path):

@@ -498,7 +498,7 @@ def live_stats():
     return {"session_id": sid, "total": total, "ok": count["OK"], "nok": count["NOK"], "empty": count["EMPTY"],
             "pct_nok": round(100 * count["NOK"] / total, 1) if total else 0.0,
             "last": None if last is None else {
-                k: last.get(k) for k in ("piece_id", "ts", "status", "n_screws", "n_nok", "timing_ms",
+                k: last.get(k) for k in ("piece_id", "ts", "status", "n_screws", "n_nok", "screws", "timing_ms",
                                          "backend", "error", "record_id", "mqtt_status")}
             | {"backends": (last.get("model") or {}).get("backends")},
             "live": live.status()}
