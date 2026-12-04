@@ -69,13 +69,19 @@ def _capture(index: int):
     api = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY   # en Windows abre más rápido
     cap = cv2.VideoCapture(int(index), api)
     if cap.isOpened():
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))   # 1080p sin comprimir no entra en USB 2
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)                               # siempre el cuadro más nuevo
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAM_REQUEST[0])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAM_REQUEST[1])
     return cap
 
 
 class WebcamSource:
-    """Una cámara por índice, a la mayor resolución que dé hasta 1920×1080. Cada frame es nuevo: no tiene clave."""
+    """Una cámara por índice, a la mayor resolución que dé hasta 1920×1080. Cada frame es nuevo: no tiene clave.
+
+    Un hilo lee la cámara de corrido y guarda el último cuadro: si se lee más lento de lo que la cámara
+    manda (el video va a `fps`), DirectShow entrega cuadros cortados (rayas de colores).
+    """
 
     kind = "webcam"
 
@@ -84,12 +90,28 @@ class WebcamSource:
         self.cap = _capture(self.index)
         if not self.cap.isOpened():
             raise RuntimeError(f"no se pudo abrir la cámara {self.index}")
+        self._frame: np.ndarray | None = None
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._reader, name=f"cam-{self.index}", daemon=True)
+        self._thread.start()
+
+    def _reader(self):
+        while not self._stop.is_set():
+            ok, frame = self.cap.read()
+            if ok:
+                with self._lock:
+                    self._frame = frame
+            else:
+                self._stop.wait(0.05)
 
     def read(self) -> tuple[np.ndarray | None, str | None]:
-        ok, frame = self.cap.read()
-        return (frame if ok else None), None
+        with self._lock:
+            return self._frame, None
 
     def close(self):
+        self._stop.set()
+        self._thread.join(timeout=3)
         self.cap.release()
 
 
