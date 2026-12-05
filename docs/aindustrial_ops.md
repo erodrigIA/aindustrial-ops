@@ -37,7 +37,7 @@ cd C:\aindustrial-ops
 
 ### Variables de entorno
 
-Definidas en `api/config.py:41-49`.
+Definidas en `api/config.py:41-51`; `INFERENCE_BACKEND` se lee en `app/pipeline.py:65`.
 
 | Variable | Default | Para qué |
 |---|---|---|
