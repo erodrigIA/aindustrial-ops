@@ -58,6 +58,12 @@ CREATE TABLE IF NOT EXISTS node_config (
     json TEXT NOT NULL,             -- {"hb_s": 60, "pub_mode": "lote", "pub_s": 60}
     applied_at TEXT NOT NULL
 );
+-- bytes MQTT enviados y recibidos por día (control de consumo del SIM)
+CREATE TABLE IF NOT EXISTS net_usage (
+    day TEXT PRIMARY KEY,           -- YYYY-MM-DD local
+    tx INTEGER NOT NULL DEFAULT 0,
+    rx INTEGER NOT NULL DEFAULT 0
+);
 """
 
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -236,6 +242,18 @@ class Store:
     def note_waiting(self, pid: int, reason: str) -> None:
         """Sin broker no se cuenta intento: la pieza sigue 'pendiente' con el motivo."""
         self._run("UPDATE pieces SET mqtt_error=? WHERE id=? AND mqtt_status='pendiente'", (reason, pid))
+
+    # ---------- consumo de datos ----------
+    def add_net(self, day: str, tx: int, rx: int) -> None:
+        self._run("INSERT INTO net_usage(day, tx, rx) VALUES (?, ?, ?) "
+                  "ON CONFLICT(day) DO UPDATE SET tx = tx + excluded.tx, rx = rx + excluded.rx", (day, tx, rx))
+
+    def net_totals(self, day: str, month: str) -> dict:
+        d = self._one("SELECT tx, rx FROM net_usage WHERE day=?", (day,))
+        m = self._one("SELECT COALESCE(SUM(tx), 0) AS tx, COALESCE(SUM(rx), 0) AS rx FROM net_usage "
+                      "WHERE substr(day, 1, 7)=?", (month,))
+        return {"day": {"tx": d["tx"], "rx": d["rx"]} if d else {"tx": 0, "rx": 0},
+                "month": {"tx": m["tx"], "rx": m["rx"]}}
 
     def mqtt_counts(self) -> dict:
         with self.lock:

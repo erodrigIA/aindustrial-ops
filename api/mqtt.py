@@ -2,7 +2,8 @@
 
 Topics (MQTT_PREFIX = planta/linea1):
 - {prefix}/nodos/{node_id}/estado · retained, qos 1: Last Will "offline", "online" al conectar,
-  latido cada hb_s s (con hb_s, pub_mode, pub_s y outbox_pendientes) y "offline" al apagar la API.
+  latido cada hb_s s (con hb_s, pub_mode, pub_s, outbox_pendientes y net: bytes MQTT de hoy y del mes)
+  y "offline" al apagar la API.
 - {prefix}/nodes/{node_id}/config · retained, lo publica QEdge: {"hb_s", "pub_mode", "pub_s"}.
 - {prefix}/inspeccion · qos 1: modo "inmediato", un evento por pieza al terminarla.
 - {prefix}/inspeccion/lote · qos 1: modo "lote", cada pub_s s un mensaje con las piezas pendientes.
@@ -26,6 +27,7 @@ import paho.mqtt.client as mqtt
 
 from api import node_config
 from api.config import Config
+from api.netmeter import FLUSH_S, CountingClient, NetMeter
 from api.store import MQTT_PENDING, Store, now_iso
 
 log = logging.getLogger("aindustrial.mqtt")
@@ -45,6 +47,7 @@ class MqttLink:
     def __init__(self, cfg: Config, store: Store, status_fn: Callable[[], dict],
                  client=None, clock: Callable[[], float] = time.monotonic):
         self.cfg, self.store, self.status_fn, self.clock = cfg, store, status_fn, clock
+        self.meter = NetMeter(store)
         self.conf = node_config.defaults(cfg.heartbeat_s)
         saved = store.load_config()
         if saved:  # la última config aplicada sobrevive al reinicio
@@ -69,9 +72,10 @@ class MqttLink:
         self._next_beat = 0.0
         self._next_retry = 0.0
         self._next_batch = clock() + self.conf["pub_s"]
+        self._next_flush = clock() + FLUSH_S
 
     def _make_client(self):
-        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.cfg.node_id)
+        c = CountingClient(mqtt.CallbackAPIVersion.VERSION2, client_id=self.cfg.node_id, meter=self.meter)
         c.reconnect_delay_set(min_delay=1, max_delay=30)
         return c
 
@@ -104,6 +108,7 @@ class MqttLink:
                 pass
         self.client.disconnect()
         self.client.loop_stop()
+        self.meter.flush()
 
     def _run(self) -> None:
         while not self._stop.wait(TICK_S):
@@ -127,6 +132,9 @@ class MqttLink:
             self._flush.clear()
             self.drain()
             self._next_retry = now + RETRY_S
+        if now >= self._next_flush:
+            self.meter.flush()
+            self._next_flush = now + FLUSH_S
         with self._lock:  # PUBACK tempranos que nunca se reclamaron (latidos, estado)
             for mid in [m for m, t in self._early.items() if now - t > 60]:
                 del self._early[mid]
@@ -135,7 +143,7 @@ class MqttLink:
     def heartbeat_payload(self) -> dict:
         return {"node_id": self.cfg.node_id, "status": "online", "ts": now_iso(), **self.status_fn(),
                 **node_config.for_heartbeat(self.conf),
-                "outbox_pendientes": self.store.mqtt_counts()["pending"]}
+                "outbox_pendientes": self.store.mqtt_counts()["pending"], "net": self.meter.totals()}
 
     def heartbeat(self) -> None:
         self.client.publish(self.cfg.topic_status, json.dumps(self.heartbeat_payload(), ensure_ascii=False),
