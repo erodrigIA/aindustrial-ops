@@ -71,6 +71,7 @@ Para aplicarlos a una base que ya existe (son idempotentes, se pueden correr de 
 ```powershell
 docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/01_schema.sql
 docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/02_vistas.sql
+docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/03_rag.sql   # S4: pgvector, schema rag
 ```
 
 ## n8n: credenciales y workflows (`n8n/`)
