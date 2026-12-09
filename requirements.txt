@@ -25,3 +25,5 @@ pandas==3.1.2
 # RAG (S4): embeddings locales en CPU y vectores en PostgreSQL
 sentence-transformers==6.3.0
 pgvector==0.5.1
+# Claude (S4): respuestas del RAG con citas
+anthropic==1.17.0
