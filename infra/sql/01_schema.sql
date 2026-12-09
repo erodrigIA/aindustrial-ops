@@ -25,7 +25,10 @@ CREATE TABLE IF NOT EXISTS inspeccion.piezas (
     total_ms     numeric(10, 1),                  -- timing_ms.total
     backend      text,
     evento       jsonb       NOT NULL,            -- el mensaje completo de la pieza
-    recibido_en  timestamptz NOT NULL DEFAULT now()
+    recibido_en  timestamptz NOT NULL DEFAULT now(),
+    -- MQTT qos 1 puede repetir un mensaje: la misma pieza (nodo, hora, id) entra una sola vez.
+    -- NULLS NOT DISTINCT: dos piezas sin piece_id con el mismo nodo y ts también cuentan como repetidas.
+    CONSTRAINT piezas_sin_duplicados UNIQUE NULLS NOT DISTINCT (node_id, ts, piece_id)
 );
 CREATE INDEX IF NOT EXISTS piezas_ts_idx       ON inspeccion.piezas (ts);
 CREATE INDEX IF NOT EXISTS piezas_node_lot_idx ON inspeccion.piezas (node_id, lot, ts);
