@@ -73,6 +73,70 @@ docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /do
 docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/02_vistas.sql
 ```
 
+## n8n: credenciales y workflows (`n8n/`)
+
+| Workflow | Escucha (qos 1) | Hace |
+|---|---|---|
+| `W1 piezas` (`n8n/w1_piezas.json`) | `planta/linea1/inspeccion`, `planta/linea1/inspeccion/lote` | separa el lote en piezas → INSERT en `inspeccion.piezas` (sin duplicados) |
+| `W2 latidos` (`n8n/w2_latidos.json`) | `planta/linea1/nodos/+/estado` | ignora mensajes vacíos → INSERT en `inspeccion.latidos` |
+
+Los workflows apuntan a tres credenciales por id. Hay que crearlas **con esos ids** (por CLI, abajo); si se
+crean desde la UI tienen otro id y hay que elegirlas a mano en cada nodo.
+
+| id | Nombre | Tipo | Datos |
+|---|---|---|---|
+| `s3postgres000001` | Postgres aiops | postgres | host `postgres`, puerto 5432, base/usuario/clave de `.env` |
+| `s3mqttpiezas0001` | MQTT n8n-s3 (piezas) | mqtt | host `host.docker.internal`, 1883, client id `n8n-s3`, Clean Session apagado |
+| `s3mqttlatidos001` | MQTT n8n-s3-latidos | mqtt | igual, client id `n8n-s3-latidos` |
+
+> Cada workflow tiene su propio client id: si dos clientes usan el mismo, Mosquitto desconecta a uno cada
+> vez que entra el otro. Con Clean Session apagado y client id fijo, Mosquitto guarda los mensajes qos 1
+> mientras n8n está caído y se los entrega al volver.
+
+**1. Credenciales.** Crear un archivo **fuera del repo** (tiene la clave), por ejemplo `$env:TEMP\cred_s3.json`,
+con la clave real de `POSTGRES_PASSWORD`:
+
+```json
+[
+ {"id":"s3postgres000001","name":"Postgres aiops","type":"postgres",
+  "data":{"host":"postgres","port":5432,"database":"aiops","user":"aiops","password":"<POSTGRES_PASSWORD>","ssl":"disable"}},
+ {"id":"s3mqttpiezas0001","name":"MQTT n8n-s3 (piezas)","type":"mqtt",
+  "data":{"protocol":"mqtt","host":"host.docker.internal","port":1883,"clean":false,"clientId":"n8n-s3","ssl":false}},
+ {"id":"s3mqttlatidos001","name":"MQTT n8n-s3-latidos","type":"mqtt",
+  "data":{"protocol":"mqtt","host":"host.docker.internal","port":1883,"clean":false,"clientId":"n8n-s3-latidos","ssl":false}}
+]
+```
+
+```powershell
+docker cp $env:TEMP\cred_s3.json aiops-n8n-1:/tmp/cred_s3.json
+docker compose exec -T n8n n8n import:credentials --input=/tmp/cred_s3.json   # n8n las cifra con N8N_ENCRYPTION_KEY
+docker compose exec -T -u root n8n rm /tmp/cred_s3.json
+Remove-Item $env:TEMP\cred_s3.json
+```
+
+**2. Workflows.** Importar y publicar (activar):
+
+```powershell
+docker cp n8n/w1_piezas.json aiops-n8n-1:/tmp/w1_piezas.json
+docker cp n8n/w2_latidos.json aiops-n8n-1:/tmp/w2_latidos.json
+docker compose exec -T n8n n8n import:workflow --input=/tmp/w1_piezas.json
+docker compose exec -T n8n n8n import:workflow --input=/tmp/w2_latidos.json
+docker compose exec -T n8n n8n publish:workflow --id=s3W1piezas000001
+docker compose exec -T n8n n8n publish:workflow --id=s3W2latidos00001
+```
+
+**3. Probar:** `..\.venv\Scripts\python ..\tools\s3_check.py` (desde `infra/`) → `RESULTADO: PASA`.
+
+**Exportar después de cambiar un workflow en la UI** (y quitar del JSON lo propio de esta instalación:
+dejar solo `id`, `name`, `nodes`, `connections`, `settings` y `active: false`):
+
+```powershell
+docker compose exec -T n8n n8n export:workflow --id=s3W1piezas000001 --pretty --output=/tmp/w1_piezas.json
+docker cp aiops-n8n-1:/tmp/w1_piezas.json n8n/w1_piezas.json
+```
+
+La primera vez que se abre <http://localhost:5678>, n8n pide crear la cuenta de dueño (queda en la base).
+
 ## Respaldar la base
 
 Guarda la base entera (datos de inspección y lo de n8n) en `infra/backups/`, que tampoco va a git:
