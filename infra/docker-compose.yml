@@ -1,0 +1,69 @@
+# S3 · PostgreSQL + n8n para analytics de inspección.
+# Uso: ver infra/README.md. Variables en infra/.env (copiar de .env.example; no va a git).
+# Versiones fijas (Docker Hub, 2026-12-09): postgres 19.0 = latest, n8n 3.5.5 = stable.
+
+name: aiops
+
+services:
+  postgres:
+    image: postgres:19.0
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      TZ: ${TZ}
+      PGTZ: ${TZ}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Desde postgres 18 el volumen va en /var/lib/postgresql (no en .../data).
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  n8n:
+    image: n8nio/n8n:3.5.5
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Base propia de n8n (workflows, credenciales, ejecuciones) en el mismo PostgreSQL.
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      GENERIC_TIMEZONE: ${TZ}
+      TZ: ${TZ}
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      # Umbrales de la alerta de % NOK (E4); los workflows los leen con $env.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NOK_ALERTA_PCT: ${NOK_ALERTA_PCT}
+      NOK_ALERTA_MIN: ${NOK_ALERTA_MIN}
+    ports:
+      - "127.0.0.1:5678:5678"
+    extra_hosts:
+      # Mosquitto corre en el PC: n8n lo ve como host.docker.internal:1883.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8ndata:/home/node/.n8n
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:5678/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  pgdata:
+  n8ndata:
