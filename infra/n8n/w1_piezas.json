@@ -1,0 +1,93 @@
+{
+  "id": "s3W1piezas000001",
+  "name": "W1 piezas",
+  "nodes": [
+    {
+      "id": "8b1d2f0a-0001-4c1a-9a01-000000000001",
+      "name": "MQTT piezas y lotes",
+      "type": "n8n-nodes-base.mqttTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "topics": "planta/linea1/inspeccion:1,planta/linea1/inspeccion/lote:1",
+        "options": {
+          "jsonParseBody": true,
+          "parallelProcessing": false
+        }
+      },
+      "credentials": {
+        "mqtt": {
+          "id": "s3mqttpiezas0001",
+          "name": "MQTT n8n-s3 (piezas)"
+        }
+      }
+    },
+    {
+      "id": "8b1d2f0a-0001-4c1a-9a01-000000000002",
+      "name": "Separar lote en piezas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Lote: {node_id, ts, n, piezas: [...]} -> una pieza por item. Inmediato: la pieza es el mensaje.\n// Mensajes vacios o que no son JSON se ignoran.\nconst out = [];\nfor (const item of $input.all()) {\n  const m = item.json.message;\n  if (!m || typeof m !== 'object') continue;\n  if (Array.isArray(m.piezas)) {\n    for (const p of m.piezas) out.push({ json: { ...p, node_id: p.node_id ?? m.node_id } });\n  } else {\n    out.push({ json: m });\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "8b1d2f0a-0001-4c1a-9a01-000000000003",
+      "name": "INSERT pieza",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- infra/sql/insert_pieza.sql (sin duplicados: ON CONFLICT DO NOTHING)\nINSERT INTO inspeccion.piezas\n    (node_id, ts, piece_id, record_id, lot, session_id, source,\n     status, n_screws, n_nok, total_ms, backend, evento)\nSELECT e->>'node_id',\n       (e->>'ts')::timestamptz,\n       e->>'piece_id',\n       (e->>'record_id')::bigint,\n       e->>'lot',\n       e->>'session_id',\n       e->>'source',\n       e->>'status',\n       (e->>'n_screws')::integer,\n       (e->>'n_nok')::integer,\n       (e->'timing_ms'->>'total')::numeric,\n       e->>'backend',\n       e\nFROM (SELECT $1::jsonb AS e) AS m\nON CONFLICT ON CONSTRAINT piezas_sin_duplicados DO NOTHING;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify($json) }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "s3postgres000001",
+          "name": "Postgres aiops"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "MQTT piezas y lotes": {
+      "main": [
+        [
+          {
+            "node": "Separar lote en piezas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar lote en piezas": {
+      "main": [
+        [
+          {
+            "node": "INSERT pieza",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

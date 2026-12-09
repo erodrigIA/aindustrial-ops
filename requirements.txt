@@ -19,3 +19,6 @@ paho-mqtt==2.2.0
 openvino==2026.5.0
 # Export de PatchCore a OpenVINO (F4b): Anomalib pasa por ONNX
 onnxscript==0.7.2
+# PostgreSQL (S3): notebooks/s3_postgres.ipynb
+psycopg[binary]==3.3.10
+pandas==3.1.2
