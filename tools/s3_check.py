@@ -1,16 +1,22 @@
-"""S3 · Prueba de E3: MQTT -> n8n (W1, W2) -> PostgreSQL.
+"""S3 · Pruebas de E3 y E4: MQTT -> n8n (W1, W2, W3) -> PostgreSQL.
 
-Publica piezas de prueba con node_id "prueba-s3" y verifica en PostgreSQL que n8n las cargó sin duplicados:
+Sin opciones (E3): publica piezas de prueba con node_id "prueba-s3" y verifica que n8n las cargó sin duplicados:
   - planta/linea1/inspeccion:      P1, P1 repetida y P2      -> 2 filas
   - planta/linea1/inspeccion/lote: un lote con L1 y L2       -> 2 filas
-  Total esperado: 4. Al final borra las filas de prueba-s3 (también si falla).
-Si la API del nodo está corriendo (http://localhost:8000), verifica además que llegan latidos nuevos de pc-01.
+  Total esperado: 4. Si la API del nodo está corriendo (http://localhost:8000), verifica además que llegan
+  latidos nuevos de pc-01.
 
-Uso (con infra levantada y W1/W2 activos):  .venv\\Scripts\\python tools\\s3_check.py
-Sale con 0 si pasa y 1 si falla. Sin dependencias nuevas: paho-mqtt y "docker compose exec psql".
+--resumen (E4): inserta directo en piezas 13 piezas de prueba-s3 en la hora anterior (8 OK, 4 NOK, 1 EMPTY),
+  corre W3 con "n8n execute" y verifica resumen_hora (13 | 8 | 4 | 1 | 33.3) y que hay 1 alerta, también
+  después de correr W3 otra vez.
+
+Al final borra todo lo de prueba-s3 (también si falla).
+Uso (con infra levantada y los workflows activos):  .venv\\Scripts\\python tools\\s3_check.py [--resumen]
+Sale con 0 si pasa y 1 si falla. Sin dependencias nuevas: paho-mqtt y "docker compose exec".
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -37,6 +43,10 @@ NODO_REAL = "pc-01"
 ESPERADAS = 4
 ESPERA_PIEZAS_S = 20
 ESPERA_LATIDO_S = 30
+W3_ID = "s3W3resumen00001"
+# En el contenedor ya corre n8n con su task broker en 5679: "n8n execute" necesita otro puerto.
+W3_BROKER_PORT = "5690"
+RESUMEN_ESPERADO = "13|8|4|1|33.3"   # piezas | ok | nok | vacias | pct_nok
 
 
 def env_value(key: str, default: str) -> str:
@@ -165,22 +175,87 @@ def probar_latidos() -> bool:
     return False
 
 
+def correr_w3() -> None:
+    cmd = [DOCKER, "compose", "-f", str(COMPOSE), "exec", "-T", "-e", f"N8N_RUNNERS_BROKER_PORT={W3_BROKER_PORT}",
+           "n8n", "n8n", "execute", f"--id={W3_ID}"]
+    t = time.monotonic()
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0 or '"status": "success"' not in r.stdout:
+        ultimas = "\n".join((r.stdout + r.stderr).strip().splitlines()[-5:])
+        raise RuntimeError(f"W3 no terminó bien (código {r.returncode}):\n{ultimas}")
+    print(f"  W3 ejecutado ({time.monotonic() - t:.0f} s)")
+
+
+def contar_alertas() -> int:
+    return int(psql(f"SELECT count(*) FROM inspeccion.alertas WHERE node_id = '{NODO}'"))
+
+
+def probar_resumen() -> bool:
+    # Si falta menos de un minuto para cambiar de hora, espero: la "hora anterior" cambiaría en medio de la prueba.
+    ahora = datetime.now()
+    if ahora.minute == 59:
+        espera = 65 - ahora.second
+        print(f"  (son las {ahora:%H:%M}: espero {espera} s a que cambie la hora)")
+        time.sleep(espera)
+    borrar_todo()
+
+    hora = psql("SELECT date_trunc('hour', now(), 'America/Montevideo') - interval '1 hour'")
+    psql(f"""INSERT INTO inspeccion.piezas (node_id, ts, piece_id, lot, session_id, source, status, evento)
+             SELECT '{NODO}', '{hora}'::timestamptz + i * interval '4 minutes', 'R' || i, 'L-PRUEBA-S3',
+                    's3-check', 'replay',
+                    CASE WHEN i <= 8 THEN 'OK' WHEN i <= 12 THEN 'NOK' ELSE 'EMPTY' END, '{{}}'::jsonb
+             FROM generate_series(1, 13) AS i""")
+    print(f"  insertadas 13 piezas en la hora {hora}: 8 OK, 4 NOK, 1 EMPTY")
+
+    correr_w3()
+    resumen = psql(f"SELECT piezas || '|' || ok || '|' || nok || '|' || vacias || '|' || pct_nok "
+                   f"FROM inspeccion.resumen_hora WHERE node_id = '{NODO}'")
+    ok_resumen = resumen == RESUMEN_ESPERADO
+    print(f"  {'OK' if ok_resumen else 'FALLA'}: resumen_hora = {resumen or '(vacío)'} "
+          f"(esperado {RESUMEN_ESPERADO}: piezas|ok|nok|vacias|pct_nok)")
+
+    alerta = psql(f"SELECT pct_nok || ' % > umbral ' || umbral_pct || ' %, ' || piezas || ' piezas' "
+                  f"FROM inspeccion.alertas WHERE node_id = '{NODO}'")
+    n1 = contar_alertas()
+    print(f"  {'OK' if n1 == 1 else 'FALLA'}: {n1} alerta(s) {('(' + alerta + ')') if alerta else ''}")
+
+    correr_w3()
+    n2 = contar_alertas()
+    print(f"  {'OK' if n2 == 1 else 'FALLA'}: después de correr W3 otra vez sigue habiendo {n2} alerta(s)")
+    return ok_resumen and n1 == 1 and n2 == 1
+
+
+def borrar_todo() -> str:
+    """Borra todo lo de prueba-s3: piezas, resumen_hora y alertas. Devuelve 'piezas/resumen/alertas'."""
+    cuentas = []
+    for tabla in ("piezas", "resumen_hora", "alertas"):
+        cuentas.append(psql(f"WITH d AS (DELETE FROM inspeccion.{tabla} WHERE node_id = '{NODO}' RETURNING 1) "
+                            "SELECT count(*) FROM d"))
+    return "/".join(cuentas)
+
+
 def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--resumen", action="store_true", help="probar W3: resumen_hora y alerta de %% NOK (E4)")
+    args = ap.parse_args()
+
     print(f"S3 check · MQTT {MQTT_HOST}:{MQTT_PORT} -> n8n -> PostgreSQL")
     resultado = True
     try:
-        print("Piezas (W1):")
-        resultado &= probar_piezas()
-        print("Latidos (W2):")
-        resultado &= probar_latidos()
+        if args.resumen:
+            print("Resumen y alerta (W3):")
+            resultado &= probar_resumen()
+        else:
+            print("Piezas (W1):")
+            resultado &= probar_piezas()
+            print("Latidos (W2):")
+            resultado &= probar_latidos()
     except Exception as e:  # noqa: BLE001
         print(f"  FALLA: {e}")
         resultado = False
     finally:
         try:
-            borradas = psql(f"WITH d AS (DELETE FROM inspeccion.piezas WHERE node_id = '{NODO}' RETURNING 1) "
-                            "SELECT count(*) FROM d")
-            print(f"Limpieza: {borradas} filas de {NODO} borradas")
+            print(f"Limpieza: borradas de {NODO} (piezas/resumen_hora/alertas): {borrar_todo()}")
         except Exception as e:  # noqa: BLE001
             print(f"Limpieza: FALLA ({e})")
             resultado = False
