@@ -8,15 +8,18 @@
 - [x] F4 · OpenVINO: YOLO (y PatchCore si sale) y comparación de latencia (bloque 4) (2026-12-04)
 - [x] F4b · PatchCore en OpenVINO (GPU Iris Xe → CPU → torch) y resize con antialias como el entrenamiento (2026-12-04)
 - [x] F5 · loop en vivo (webcam o replay) + GET /stream MJPEG (bloque 5) (2026-12-04)
-- [ ] Prueba rápida de YOLO en el Jetson (deseable)
 
-## Después de S2
-- [ ] Analytics con PostgreSQL + n8n (S3)
+## S3
+- [x] Analytics con PostgreSQL + n8n (2026-12-09): W1 piezas, W2 latidos, W3 resumen por hora y alerta de % NOK; corte de n8n de 5 min sin piezas perdidas. Sin RAG: pasa a S4 (ver `verify/S3.md`)
+
+## Después
+- [ ] RAG (S4; no entró en S3)
+- [ ] Prueba rápida de YOLO en el Jetson (deseable; viene de S2)
 - [ ] Lote externo (desde MES o topic MQTT): `PUT /lot` con `origin: "external"`
 - [ ] Docker y Docker Compose (S6)
 - [ ] TensorRT en el Jetson (S7)
 
-## Pendientes F5
+### Pendientes F5 (vienen de S2)
 - [ ] Falsos NOK en vivo: 2 de 3 tornillos buenos marcados NOK. Hipótesis: webcam a 640x480 contra 1920x1080 del entrenamiento (ya se fija 1920x1080 al abrir la cámara: volver a probar). Si sigue, reentrenar PatchCore con `data/raw/ronda2` (20 OK) y recalibrar el umbral con las 10 NOK
 - [ ] Replay manual: la foto cambia rápido (cada `replay_s` s); dejarla quieta hasta el próximo `/trigger`
 - [ ] YOLO OpenVINO cuenta distinto que torch (export fijo 1024x1024): probar `dynamic=True` o `imgsz` [576, 1024]

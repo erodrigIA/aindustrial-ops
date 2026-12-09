@@ -16,6 +16,11 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 - `api/mqtt.py` · paho-mqtt 2.x: latido con Last Will y un evento por pieza (outbox con reintentos). Sin broker, la API sigue andando.
 - `api/config.py` · variables de entorno con defaults.
 - `api/live.py` · vivo (F5): fuente replay o webcam, hilo de video para `/stream` y hilo del modo auto. La inspección corre fuera del hilo de video, de a una, por el mismo camino que `/predict` (`inspect_and_record`).
+- `infra/` (S3) · Docker Compose con `postgres:19.0` y `n8nio/n8n:3.5.5`, solo en localhost: PostgreSQL en **127.0.0.1:5433** (el 5432 del PC es del PostgreSQL de Odoo) y n8n en 127.0.0.1:5678. Variables en `infra/.env` (no va a git; ver `.env.example`). Uso, respaldo y restauración en `infra/README.md`.
+  - `infra/sql/`: schema `inspeccion` (tablas `piezas`, `latidos`, `resumen_hora`, `alertas`; vistas `v_nok_por_hora`, `v_nok_por_lote`), se carga sola con un volumen nuevo. n8n guarda lo suyo en `public` de la misma base.
+  - `infra/n8n/`: W1 piezas (MQTT `inspeccion` e `inspeccion/lote` → `piezas`, sin duplicados), W2 latidos (`nodos/+/estado` → `latidos`), W3 resumen (hh:05 → `resumen_hora` y alerta si % NOK > `NOK_ALERTA_PCT` con al menos `NOK_ALERTA_MIN` piezas).
+  - Flujo: API → MQTT (Mosquitto del PC, :1883) → n8n (`host.docker.internal:1883`, client id fijo y sesión persistente) → PostgreSQL. La API no cambió: n8n escucha lo que ya publica.
+  - `tools/s3_check.py` (pruebas: sin opciones, `--resumen`, `--comparar DESDE HASTA`) y `notebooks/s3_postgres.ipynb` (consulta las tablas y vistas).
 
 ## Contrato de la API
 > QEdge copia esta sección tal cual. Claves en inglés; `ts` en ISO 8601 con zona.
@@ -68,4 +73,8 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 | F4b · PatchCore en OpenVINO | hecho | 2026-12-04 | GPU Iris Xe → CPU → torch; resize con antialias como el entrenamiento. PatchCore por recorte: torch 664 ms, OV CPU 489 ms, OV GPU 173 ms; AUROC 0.908 / 0.908 / 0.912. Foto con 4–5 tornillos: ~1.3 s contra ~3.5–5.3 s en torch |
 | F5 · inspección en vivo | hecho | 2026-12-04 | `api/live.py`: replay o webcam (índice y 1920×1080 fijos), `/stream` MJPEG, `/trigger`, modo auto, `/live/stats`, `/live/cameras`; la inspección corre fuera del hilo de video. Pendientes en BACKLOG "Pendientes F5" (falsos NOK en vivo) |
 
-**S2 completa (2026-12-04):** F0–F5 cerradas, con F3b de alarmas hecha en QEdge. Queda en BACKLOG la prueba de YOLO en el Jetson (deseable).
+| S3 · analytics con n8n + PostgreSQL | hecho | 2026-12-09 | `infra/`: PostgreSQL (5433) + n8n en Docker; W1/W2/W3 cargan piezas y latidos desde MQTT, resumen por hora y alerta de % NOK. 15 min de replay: 177 = 177 piezas entre `node.db` y PostgreSQL; % NOK por lote igual que Data Producto de QEdge (85.3 %). Corte de n8n de 5 min: 0 piezas perdidas (Mosquitto las guarda en la sesión persistente). Sin RAG (pasa a S4). Detalle en `verify/S3.md` |
+
+**S2 completa (2026-12-04):** F0–F5 cerradas, con F3b de alarmas hecha en QEdge. La prueba de YOLO en el Jetson y los "Pendientes F5" pasaron a "Después" en BACKLOG.
+
+**S3 completa (2026-12-09):** n8n + PostgreSQL andando en PC1 con la API sin cambios.
