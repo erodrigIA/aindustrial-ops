@@ -1,0 +1,93 @@
+{
+  "id": "s3W2latidos00001",
+  "name": "W2 latidos",
+  "nodes": [
+    {
+      "id": "8b1d2f0a-0002-4c1a-9a01-000000000001",
+      "name": "MQTT estado de nodos",
+      "type": "n8n-nodes-base.mqttTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "topics": "planta/linea1/nodos/+/estado:1",
+        "options": {
+          "jsonParseBody": true,
+          "parallelProcessing": false
+        }
+      },
+      "credentials": {
+        "mqtt": {
+          "id": "s3mqttlatidos001",
+          "name": "MQTT n8n-s3-latidos"
+        }
+      }
+    },
+    {
+      "id": "8b1d2f0a-0002-4c1a-9a01-000000000002",
+      "name": "Ignorar vacios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Un retenido borrado llega como mensaje vacio: se ignora. Tambien lo que no sea JSON con node_id.\nreturn $input.all()\n  .filter(item => item.json.message && typeof item.json.message === 'object' && item.json.message.node_id)\n  .map(item => ({ json: item.json.message }));"
+      }
+    },
+    {
+      "id": "8b1d2f0a-0002-4c1a-9a01-000000000003",
+      "name": "INSERT latido",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO inspeccion.latidos (node_id, ts, status, evento)\nSELECT e->>'node_id',\n       coalesce((e->>'ts')::timestamptz, now()),\n       coalesce(e->>'status', 'desconocido'),\n       e\nFROM (SELECT $1::jsonb AS e) AS m;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify($json) }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "s3postgres000001",
+          "name": "Postgres aiops"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "MQTT estado de nodos": {
+      "main": [
+        [
+          {
+            "node": "Ignorar vacios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ignorar vacios": {
+      "main": [
+        [
+          {
+            "node": "INSERT latido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
