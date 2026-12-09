@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS inspeccion.piezas (
     record_id    bigint,                          -- id en node.db; null en modo inmediato
     lot          text,
     session_id   text,
-    source       text,                            -- explorer, trigger, auto...
+    source       text,                            -- explorer | replay | webcam
     status       text        NOT NULL CHECK (status IN ('OK', 'NOK', 'EMPTY')),
     n_screws     integer,
     n_nok        integer,
