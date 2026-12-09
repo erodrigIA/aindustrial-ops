@@ -20,33 +20,13 @@ import sys
 import time
 from pathlib import Path
 
-import psycopg
-from pgvector.psycopg import register_vector
-
 ROOT = Path(__file__).resolve().parents[1]
-ENV_FILE = ROOT / "infra" / ".env"
+sys.path.insert(0, str(ROOT))
+from agents.db import conectar, leer_env  # noqa: E402,F401  (leer_env queda exportado como antes)
+
 PATRONES = ["docs/**/*.md", "PROJECT.md", "BACKLOG.md", "verify/*.md", "plan/*.md", "recipes/*.yaml"]
 MODELO = "intfloat/multilingual-e5-small"
 MIN_PALABRAS, MAX_PALABRAS = 200, 800
-
-
-def leer_env(path: Path) -> dict:
-    vals = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            vals[k.strip()] = v.strip()
-    return vals
-
-
-def conectar() -> psycopg.Connection:
-    env = leer_env(ENV_FILE)
-    conn = psycopg.connect(host="localhost", port=int(env.get("POSTGRES_PORT_HOST", "5433")),
-                           dbname=env["POSTGRES_DB"], user=env["POSTGRES_USER"],
-                           password=env["POSTGRES_PASSWORD"], autocommit=True)
-    register_vector(conn)
-    return conn
 
 
 def archivos() -> list[Path]:
