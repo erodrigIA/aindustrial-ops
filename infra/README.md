@@ -4,7 +4,7 @@ Dos contenedores con Docker Compose:
 
 | Servicio | Imagen | Puerto (solo localhost) | Volumen |
 |---|---|---|---|
-| `postgres` | `postgres:19.0` | 127.0.0.1:5433 (\*) | `aiops_pgdata` |
+| `postgres` | `pgvector/pgvector:1.0.0-pg19` (PostgreSQL 19.0 + pgvector) | 127.0.0.1:5433 (\*) | `aiops_pgdata` |
 | `n8n` | `n8nio/n8n:3.5.5` | 127.0.0.1:5678 | `aiops_n8ndata` |
 
 (\*) En el PC el 5432 ya lo usa el servicio `PostgreSQL_For_Odoo`, así que el contenedor se publica en

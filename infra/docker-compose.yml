@@ -1,12 +1,12 @@
 # S3 · PostgreSQL + n8n para analytics de inspección.
 # Uso: ver infra/README.md. Variables en infra/.env (copiar de .env.example; no va a git).
-# Versiones fijas (Docker Hub, 2026-12-09): postgres 19.0 = latest, n8n 3.5.5 = stable.
+# Versiones fijas (Docker Hub, 2026-12-09): pgvector 1.0.0 sobre PostgreSQL 19.0 (S4; antes postgres:19.0), n8n 3.5.5 = stable.
 
 name: aiops
 
 services:
   postgres:
-    image: postgres:19.0
+    image: pgvector/pgvector:1.0.0-pg19   # PostgreSQL 19.0 + extensión vector (S4)
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
