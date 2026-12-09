@@ -12,3 +12,7 @@ results/s2_inspect/
 notebooks/*_out/
 kernel.errors.txt
 .vscode/
+
+# S3: variables locales de Docker (claves) y respaldos de la base
+infra/.env
+infra/backups/
