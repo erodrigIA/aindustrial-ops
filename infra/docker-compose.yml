@@ -20,6 +20,8 @@ services:
     volumes:
       # Desde postgres 18 el volumen va en /var/lib/postgresql (no en .../data).
       - pgdata:/var/lib/postgresql
+      # Schema y vistas de inspección: corren en orden alfabético, solo cuando el volumen es nuevo.
+      - ./sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s

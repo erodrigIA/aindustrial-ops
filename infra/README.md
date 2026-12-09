@@ -60,6 +60,19 @@ docker compose exec postgres psql -U aiops -d aiops
 
 (Con otro usuario o base, usar los valores de `.env`.)
 
+## Schema de inspección (`sql/`)
+
+Los datos de inspección van en el schema `inspeccion` (n8n usa `public`). `sql/` está montada en
+`/docker-entrypoint-initdb.d`: sus `.sql` corren solos, en orden alfabético, **solo cuando el volumen es
+nuevo** (después de un `down -v`).
+
+Para aplicarlos a una base que ya existe (son idempotentes, se pueden correr de nuevo):
+
+```powershell
+docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/01_schema.sql
+docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/02_vistas.sql
+```
+
 ## Respaldar la base
 
 Guarda la base entera (datos de inspección y lo de n8n) en `infra/backups/`, que tampoco va a git:
