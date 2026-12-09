@@ -22,3 +22,6 @@ onnxscript==0.7.2
 # PostgreSQL (S3): notebooks/s3_postgres.ipynb
 psycopg[binary]==3.3.10
 pandas==3.1.2
+# RAG (S4): embeddings locales en CPU y vectores en PostgreSQL
+sentence-transformers==6.3.0
+pgvector==0.5.1
