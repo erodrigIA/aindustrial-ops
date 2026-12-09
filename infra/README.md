@@ -4,8 +4,11 @@ Dos contenedores con Docker Compose:
 
 | Servicio | Imagen | Puerto (solo localhost) | Volumen |
 |---|---|---|---|
-| `postgres` | `postgres:19.0` | 127.0.0.1:5432 | `aiops_pgdata` |
+| `postgres` | `postgres:19.0` | 127.0.0.1:5433 (\*) | `aiops_pgdata` |
 | `n8n` | `n8nio/n8n:3.5.5` | 127.0.0.1:5678 | `aiops_n8ndata` |
+
+(\*) En el PC el 5432 ya lo usa el servicio `PostgreSQL_For_Odoo`, así que el contenedor se publica en
+5433 (`POSTGRES_PORT_HOST` en `.env`). Dentro de Docker (n8n → postgres) sigue siendo 5432.
 
 n8n guarda sus workflows y ejecuciones en el mismo PostgreSQL (`DB_TYPE=postgresdb`). Mosquitto sigue
 en el PC: desde n8n se llega como `host.docker.internal:1883`.

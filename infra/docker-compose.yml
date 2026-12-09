@@ -15,7 +15,8 @@ services:
       TZ: ${TZ}
       PGTZ: ${TZ}
     ports:
-      - "127.0.0.1:5432:5432"
+      # En el PC 5432 lo usa el PostgreSQL de Odoo: se publica en 5433 (POSTGRES_PORT_HOST).
+      - "127.0.0.1:${POSTGRES_PORT_HOST:-5433}:5432"
     volumes:
       # Desde postgres 18 el volumen va en /var/lib/postgresql (no en .../data).
       - pgdata:/var/lib/postgresql
