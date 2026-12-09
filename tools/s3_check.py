@@ -10,9 +10,14 @@ Sin opciones (E3): publica piezas de prueba con node_id "prueba-s3" y verifica q
   corre W3 con "n8n execute" y verifica resumen_hora (13 | 8 | 4 | 1 | 33.3) y que hay 1 alerta, también
   después de correr W3 otra vez.
 
-Al final borra todo lo de prueba-s3 (también si falla).
-Uso (con infra levantada y los workflows activos):  .venv\\Scripts\\python tools\\s3_check.py [--resumen]
-Sale con 0 si pasa y 1 si falla. Sin dependencias nuevas: paho-mqtt y "docker compose exec".
+--comparar DESDE HASTA (E5): cuenta las piezas de pc-01 por status en data/node.db (solo lectura) y en
+  inspeccion.piezas para [DESDE, HASTA). Tienen que coincidir; si no, lista las que faltan. Muestra además
+  v_nok_por_lote de los lotes del período. Fechas ISO; sin zona = hora local (ej. 2026-12-09T14:20:03).
+
+Al final borra todo lo de prueba-s3 (también si falla). --comparar no borra nada de pc-01.
+Uso (con infra levantada y los workflows activos):
+  .venv\\Scripts\\python tools\\s3_check.py [--resumen | --comparar DESDE HASTA]
+Sale con 0 si pasa y 1 si falla. Sin dependencias nuevas: paho-mqtt, sqlite3 y "docker compose exec".
 """
 from __future__ import annotations
 
@@ -20,6 +25,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -47,6 +53,8 @@ W3_ID = "s3W3resumen00001"
 # En el contenedor ya corre n8n con su task broker en 5679: "n8n execute" necesita otro puerto.
 W3_BROKER_PORT = "5690"
 RESUMEN_ESPERADO = "13|8|4|1|33.3"   # piezas | ok | nok | vacias | pct_nok
+NODE_DB = ROOT / "data" / "node.db"
+STATUS = ("OK", "NOK", "EMPTY")
 
 
 def env_value(key: str, default: str) -> str:
@@ -225,6 +233,82 @@ def probar_resumen() -> bool:
     return ok_resumen and n1 == 1 and n2 == 1
 
 
+def fecha(texto: str) -> datetime:
+    """ISO a datetime con zona; sin zona = hora local del PC."""
+    t = datetime.fromisoformat(texto)
+    return t if t.tzinfo else t.astimezone()
+
+
+def clave(piece_id: str | None, ts: datetime) -> tuple[str, int]:
+    """Identifica una pieza en las dos bases: piece_id + ts en milisegundos."""
+    return (piece_id or "", round(ts.timestamp() * 1000))
+
+
+def probar_comparar(desde: datetime, hasta: datetime) -> bool:
+    print(f"  período: {desde.isoformat()} -> {hasta.isoformat()}")
+
+    # node.db: solo lectura. No tiene node_id: todas las piezas son del nodo (pc-01).
+    db = sqlite3.connect(f"file:{NODE_DB.as_posix()}?mode=ro", uri=True)
+    try:
+        filas = db.execute("SELECT piece_id, ts, status, mqtt_status, json FROM pieces").fetchall()
+    finally:
+        db.close()
+    nodo = {}
+    for piece_id, ts, status, mqtt_status, evento in filas:
+        t = fecha(ts)
+        if desde <= t < hasta:
+            lot = (json.loads(evento) or {}).get("lot")
+            nodo[clave(piece_id, t)] = (piece_id, ts, status, mqtt_status, lot)
+
+    salida = psql(f"""SELECT coalesce(piece_id, '') || '|' || round(extract(epoch FROM ts) * 1000)::bigint
+                             || '|' || status
+                      FROM inspeccion.piezas
+                      WHERE node_id = '{NODO_REAL}' AND ts >= '{desde.isoformat()}' AND ts < '{hasta.isoformat()}'""")
+    pg = {}
+    for linea in salida.splitlines():
+        piece_id, ms, status = linea.rsplit("|", 2)
+        pg[(piece_id, int(ms))] = status
+
+    c_nodo = {s: sum(1 for v in nodo.values() if v[2] == s) for s in STATUS}
+    c_pg = {s: sum(1 for v in pg.values() if v == s) for s in STATUS}
+    print(f"  {'':10} {'OK':>5} {'NOK':>5} {'EMPTY':>6} {'total':>6}")
+    print(f"  {'node.db':10} {c_nodo['OK']:>5} {c_nodo['NOK']:>5} {c_nodo['EMPTY']:>6} {len(nodo):>6}")
+    print(f"  {'PostgreSQL':10} {c_pg['OK']:>5} {c_pg['NOK']:>5} {c_pg['EMPTY']:>6} {len(pg):>6}")
+    envio = {}
+    for v in nodo.values():
+        envio[v[3]] = envio.get(v[3], 0) + 1
+    print(f"  mqtt_status en node.db: {envio or '-'}")
+
+    faltan = sorted(set(nodo) - set(pg), key=lambda k: k[1])
+    sobran = sorted(set(pg) - set(nodo), key=lambda k: k[1])
+    if faltan:
+        print(f"  faltan en PostgreSQL: {len(faltan)}")
+        for k in faltan[:40]:
+            piece_id, ts, status, mqtt_status, _ = nodo[k]
+            print(f"    {piece_id or '(sin id)'}  {ts}  {status}  mqtt={mqtt_status}")
+        if len(faltan) > 40:
+            print(f"    ... y {len(faltan) - 40} más")
+    if sobran:
+        print(f"  en PostgreSQL pero no en node.db: {len(sobran)} (ej. {sobran[:3]})")
+
+    lotes = sorted({v[4] for v in nodo.values() if v[4]})
+    if lotes:
+        lista = ", ".join(f"'{lot}'" for lot in lotes)
+        print("  v_nok_por_lote (lote completo, no solo el período):")
+        for linea in psql(f"SELECT lot || ' | piezas ' || piezas || ' | ok ' || ok || ' | nok ' || nok || "
+                          f"' | vacias ' || vacias || ' | % NOK ' || coalesce(pct_nok::text, '-') "
+                          f"FROM inspeccion.v_nok_por_lote WHERE node_id = '{NODO_REAL}' AND lot IN ({lista}) "
+                          f"ORDER BY lot").splitlines():
+            print(f"    {linea}")
+
+    ok = bool(nodo) and c_nodo == c_pg and not faltan and not sobran
+    if not nodo:
+        print("  FALLA: no hay piezas de node.db en ese período")
+    else:
+        print(f"  {'OK: coinciden' if ok else 'FALLA: no coinciden'} ({len(nodo)} en node.db, {len(pg)} en PostgreSQL)")
+    return ok
+
+
 def borrar_todo() -> str:
     """Borra todo lo de prueba-s3: piezas, resumen_hora y alertas. Devuelve 'piezas/resumen/alertas'."""
     cuentas = []
@@ -236,13 +320,19 @@ def borrar_todo() -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--resumen", action="store_true", help="probar W3: resumen_hora y alerta de %% NOK (E4)")
+    modo = ap.add_mutually_exclusive_group()
+    modo.add_argument("--resumen", action="store_true", help="probar W3: resumen_hora y alerta de %% NOK (E4)")
+    modo.add_argument("--comparar", nargs=2, metavar=("DESDE", "HASTA"),
+                      help="comparar piezas de pc-01 en node.db y PostgreSQL (E5)")
     args = ap.parse_args()
 
     print(f"S3 check · MQTT {MQTT_HOST}:{MQTT_PORT} -> n8n -> PostgreSQL")
     resultado = True
     try:
-        if args.resumen:
+        if args.comparar:
+            print("Comparar node.db con PostgreSQL:")
+            resultado &= probar_comparar(fecha(args.comparar[0]), fecha(args.comparar[1]))
+        elif args.resumen:
             print("Resumen y alerta (W3):")
             resultado &= probar_resumen()
         else:
