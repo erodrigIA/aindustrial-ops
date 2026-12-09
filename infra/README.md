@@ -79,6 +79,7 @@ docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /do
 |---|---|---|
 | `W1 piezas` (`n8n/w1_piezas.json`) | `planta/linea1/inspeccion`, `planta/linea1/inspeccion/lote` | separa el lote en piezas → INSERT en `inspeccion.piezas` (sin duplicados) |
 | `W2 latidos` (`n8n/w2_latidos.json`) | `planta/linea1/nodos/+/estado` | ignora mensajes vacíos → INSERT en `inspeccion.latidos` |
+| `W3 resumen` (`n8n/w3_resumen.json`) | cada hora en el minuto 5 (y "Correr a mano") | recalcula las 2 últimas horas cerradas en `resumen_hora` (UPSERT) → alerta de % NOK de la última hora en `alertas` |
 
 Los workflows apuntan a tres credenciales por id. Hay que crearlas **con esos ids** (por CLI, abajo); si se
 crean desde la UI tienen otro id y hay que elegirlas a mano en cada nodo.
@@ -119,13 +120,34 @@ Remove-Item $env:TEMP\cred_s3.json
 ```powershell
 docker cp n8n/w1_piezas.json aiops-n8n-1:/tmp/w1_piezas.json
 docker cp n8n/w2_latidos.json aiops-n8n-1:/tmp/w2_latidos.json
+docker cp n8n/w3_resumen.json aiops-n8n-1:/tmp/w3_resumen.json
 docker compose exec -T n8n n8n import:workflow --input=/tmp/w1_piezas.json
 docker compose exec -T n8n n8n import:workflow --input=/tmp/w2_latidos.json
+docker compose exec -T n8n n8n import:workflow --input=/tmp/w3_resumen.json
 docker compose exec -T n8n n8n publish:workflow --id=s3W1piezas000001
 docker compose exec -T n8n n8n publish:workflow --id=s3W2latidos00001
+docker compose exec -T n8n n8n publish:workflow --id=s3W3resumen00001
 ```
 
-**3. Probar:** `..\.venv\Scripts\python ..\tools\s3_check.py` (desde `infra/`) → `RESULTADO: PASA`.
+**3. Probar** (desde `infra/`): `..\.venv\Scripts\python ..\tools\s3_check.py` (W1 y W2) y
+`..\.venv\Scripts\python ..\tools\s3_check.py --resumen` (W3) → `RESULTADO: PASA`.
+
+### W3: resumen por hora y alerta de % NOK
+
+El SQL está también en `sql/resumen_hora.sql` (como `PREPARE`, para que no corra en el init).
+
+- **Resumen:** a las hh:05 recalcula las 2 últimas horas cerradas (por si llegan piezas tarde) y hace UPSERT
+  en `resumen_hora`. Hora en America/Montevideo, `lot` vacío como `''`, `pct_nok = nok / (ok + nok) * 100`.
+- **Alerta:** para la última hora cerrada, si `ok + nok >= NOK_ALERTA_MIN` y `pct_nok > NOK_ALERTA_PCT`,
+  escribe en `alertas`. Una sola alerta por nodo, lote y hora (correr W3 de nuevo no la repite).
+- **Cambiar el umbral:** editar `NOK_ALERTA_PCT` / `NOK_ALERTA_MIN` en `.env` y `docker compose up -d`
+  (recrea n8n con los valores nuevos; los workflows no se tocan).
+- **Correr W3 a mano:** en la UI, botón *Execute workflow* (usa el nodo "Correr a mano"), o por CLI:
+
+```powershell
+# El n8n que corre ya usa el puerto 5679 del task broker: la ejecución por CLI necesita otro.
+docker compose exec -T -e N8N_RUNNERS_BROKER_PORT=5690 n8n n8n execute --id=s3W3resumen00001
+```
 
 **Exportar después de cambiar un workflow en la UI** (y quitar del JSON lo propio de esta instalación:
 dejar solo `id`, `name`, `nodes`, `connections`, `settings` y `active: false`):

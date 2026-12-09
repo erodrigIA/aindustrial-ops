@@ -1,0 +1,123 @@
+{
+  "id": "s3W3resumen00001",
+  "name": "W3 resumen",
+  "nodes": [
+    {
+      "id": "8b1d2f0a-0003-4c1a-9a01-000000000001",
+      "name": "Cada hora, minuto 5",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "5 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "8b1d2f0a-0003-4c1a-9a01-000000000004",
+      "name": "Correr a mano",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "8b1d2f0a-0003-4c1a-9a01-000000000002",
+      "name": "UPSERT resumen_hora (2 horas cerradas)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        260,
+        0
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- infra/sql/resumen_hora.sql (T12)\nINSERT INTO inspeccion.resumen_hora AS r (hora, node_id, lot, piezas, ok, nok, vacias, pct_nok)\nSELECT date_trunc('hour', ts, 'America/Montevideo')                       AS hora,\n       node_id,\n       coalesce(lot, '')                                                  AS lot,\n       count(*)                                                           AS piezas,\n       count(*) FILTER (WHERE status = 'OK')                              AS ok,\n       count(*) FILTER (WHERE status = 'NOK')                             AS nok,\n       count(*) FILTER (WHERE status = 'EMPTY')                           AS vacias,\n       round(100.0 * count(*) FILTER (WHERE status = 'NOK')\n             / nullif(count(*) FILTER (WHERE status IN ('OK', 'NOK')), 0), 1) AS pct_nok\nFROM inspeccion.piezas\nWHERE ts >= date_trunc('hour', now(), 'America/Montevideo') - interval '2 hours'\n  AND ts <  date_trunc('hour', now(), 'America/Montevideo')\nGROUP BY 1, 2, 3\nON CONFLICT (hora, node_id, lot) DO UPDATE\n   SET piezas = EXCLUDED.piezas, ok = EXCLUDED.ok, nok = EXCLUDED.nok,\n       vacias = EXCLUDED.vacias, pct_nok = EXCLUDED.pct_nok;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "s3postgres000001",
+          "name": "Postgres aiops"
+        }
+      }
+    },
+    {
+      "id": "8b1d2f0a-0003-4c1a-9a01-000000000003",
+      "name": "Alerta % NOK (última hora)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        520,
+        0
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- infra/sql/resumen_hora.sql (T13). $1 = NOK_ALERTA_PCT, $2 = NOK_ALERTA_MIN (infra/.env)\nINSERT INTO inspeccion.alertas (node_id, lot, hora, piezas, pct_nok, umbral_pct)\nSELECT node_id, lot, hora, piezas, pct_nok, $1::numeric\nFROM inspeccion.resumen_hora\nWHERE hora = date_trunc('hour', now(), 'America/Montevideo') - interval '1 hour'\n  AND ok + nok >= $2::integer\n  AND pct_nok > $1::numeric\nON CONFLICT ON CONSTRAINT alertas_unica DO NOTHING;",
+        "options": {
+          "queryReplacement": "={{ $env.NOK_ALERTA_PCT }}, {{ $env.NOK_ALERTA_MIN }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "s3postgres000001",
+          "name": "Postgres aiops"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Cada hora, minuto 5": {
+      "main": [
+        [
+          {
+            "node": "UPSERT resumen_hora (2 horas cerradas)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "UPSERT resumen_hora (2 horas cerradas)": {
+      "main": [
+        [
+          {
+            "node": "Alerta % NOK (última hora)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Correr a mano": {
+      "main": [
+        [
+          {
+            "node": "UPSERT resumen_hora (2 horas cerradas)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Montevideo"
+  },
+  "active": false
+}
