@@ -102,13 +102,19 @@ Lo que pasó fuera de lo normal en el período. Campos:
 | Campo | Qué es | De dónde sale |
 |---|---|---|
 | Alertas de NOK alto | Cada alerta del período: hora, lote, piezas, % NOK y umbral | Tabla `inspeccion.alertas` (la llena n8n, workflow W3, cuando el % NOK de la última hora supera `NOK_ALERTA_PCT`, 20 % en la PoC, con al menos `NOK_ALERTA_MIN` piezas OK + NOK) |
-| Caídas de equipos | Cada vez que el nodo pasó a **offline** o perdió **3 latidos**: desde, hasta y duración | Tabla `inspeccion.latidos` (latidos del nodo, que la API manda cada `hb_s` segundos, y el Last Will `offline` del broker) |
+| Caídas de equipos | Cada vez que un equipo (nodo pc-01 o KNOT) pasó a **offline** o perdió **3 latidos**: equipo, desde, hasta y duración | Nodo pc-01: tabla `inspeccion.latidos` (latidos de la API y el Last Will `offline` del broker). KNOT: sus latidos en BigQuery (`qedge.telemetry`, mensajes `heartbeat`) |
 
 **Latidos perdidos:** se cuenta una caída cuando llega un latido con `status = 'offline'` o cuando se pierden **3
-latidos seguidos**, es decir, cuando entre dos latidos del mismo nodo pasan más de 3 × `hb_s` segundos. El intervalo
-`hb_s` viene dentro de cada latido; en **pc-01** es de 30 s, así que la caída se cuenta a los **90 s** sin latido. La
-cuenta se hace por SQL sobre `inspeccion.latidos` (diferencia entre `ts` consecutivos con `lag`). Si no hubo alertas
-ni caídas, la sección lo dice: "sin alertas" y "sin caídas".
+latidos seguidos**, según el intervalo de latido **de cada equipo**: la caída se cuenta cuando entre dos latidos del
+mismo equipo pasan más de 3 × su intervalo. No es un tiempo fijo:
+
+| Equipo | Intervalo de latido | Caída a los |
+|---|---|---|
+| Nodo **pc-01** | 30 s (`hb_s`, viene dentro de cada latido) | **90 s** sin latido |
+| **KNOT** | 1 min | **3 min** sin latido |
+
+La cuenta se hace por SQL (diferencia entre `ts` consecutivos con `lag`): en PostgreSQL para pc-01 y en BigQuery para
+el KNOT. Si no hubo alertas ni caídas, la sección lo dice: "sin alertas" y "sin caídas".
 
 ## Sección 4 · Diagnóstico
 
