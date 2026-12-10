@@ -51,15 +51,32 @@ def archivo_de(fuente: str) -> str:
     return fuente.split(" · ")[0].strip()
 
 
+def seccion_de(fuente: str) -> str:
+    """'docs/x.md · Título' → 'Título' ('' si no tiene)."""
+    partes = fuente.split(" · ", 1)
+    return partes[1].strip() if len(partes) > 1 else ""
+
+
+def trae_seccion(pregunta: dict, recuperadas: list[str]) -> bool | None:
+    """¿Algún trozo buscado es de una fuente esperada Y de la sección esperada? None si la pregunta no fija sección."""
+    seccion = pregunta.get("seccion")
+    if not seccion:
+        return None
+    esperadas = set(pregunta["fuentes"])
+    return any(archivo_de(f) in esperadas and tiene_frase(seccion_de(f), seccion) for f in recuperadas)
+
+
 def corregir(pregunta: dict, respuesta: str, citadas: list[str], recuperadas: list[str]) -> dict:
-    """Marca acierto y motivo. citadas: títulos de las citas de Claude; recuperadas: fuentes de los trozos buscados."""
+    """Marca acierto y motivo. citadas: títulos de las citas de Claude; recuperadas: "fuente · título" de los trozos
+    buscados. Con "No está", el motivo mira la fuente y la sección esperadas (campo seccion), no solo el archivo."""
     if pregunta.get("no_esta"):
         ok = es_no_esta(respuesta)
-        return {"acierto": ok, "busqueda": None, "faltan": [], "fuente_ok": None,
+        return {"acierto": ok, "busqueda": None, "seccion_ok": None, "faltan": [], "fuente_ok": None,
                 "motivo": "" if ok else "respuesta: contestó algo que no está en los docs"}
 
     esperadas = set(pregunta["fuentes"])
     busqueda = any(archivo_de(f) in esperadas for f in recuperadas)
+    seccion_ok = trae_seccion(pregunta, recuperadas)
     faltan = [f for f in pregunta["frases"] if not tiene_frase(respuesta, f)]
     fuente_ok = any(archivo_de(f) in esperadas for f in citadas)
     ok = not faltan and fuente_ok
@@ -68,12 +85,18 @@ def corregir(pregunta: dict, respuesta: str, citadas: list[str], recuperadas: li
     elif not busqueda:
         motivo = "búsqueda: no trajo ningún trozo de la fuente esperada"
     elif es_no_esta(respuesta):
-        motivo = "respuesta: dijo «No está» con el trozo correcto en la mano"
+        if seccion_ok is False:
+            motivo = f"búsqueda: trajo el archivo pero no la sección «{pregunta['seccion']}»"
+        elif seccion_ok:
+            motivo = "respuesta: dijo «No está» con la sección correcta en la mano"
+        else:
+            motivo = "respuesta: dijo «No está» con el archivo correcto en la mano (sin sección esperada)"
     elif faltan:
         motivo = "respuesta: le faltan " + ", ".join(f"«{f}»" for f in faltan)
     else:
         motivo = "respuesta: no cita la fuente esperada"
-    return {"acierto": ok, "busqueda": busqueda, "faltan": faltan, "fuente_ok": fuente_ok, "motivo": motivo}
+    return {"acierto": ok, "busqueda": busqueda, "seccion_ok": seccion_ok, "faltan": faltan, "fuente_ok": fuente_ok,
+            "motivo": motivo}
 
 
 def resumir(filas: list[dict]) -> dict:
@@ -118,7 +141,12 @@ def informe_md(filas: list[dict], resumen: dict, modelo: str, k: int, fecha: str
                "| Id | Grupo | Acierto | Búsqueda trae la fuente | Fuentes citadas | Motivo | Tokens (ent/sal) | Costo US$ |",
                "|---|---|---|---|---|---|---|---|"]
     for f in filas:
-        busq = "—" if f["busqueda"] is None else ("sí" if f["busqueda"] else "no")
+        if f["busqueda"] is None:
+            busq = "—"
+        elif not f["busqueda"]:
+            busq = "no"
+        else:
+            busq = "solo el archivo" if f.get("seccion_ok") is False else "sí"
         citadas = "<br>".join(_celda(c) for c in f["fuentes"]) or "—"
         costo_f = "—" if f.get("costo_usd") is None else f"{f['costo_usd']:.5f}"
         lineas.append(f"| {f['id']} | {f['grupo']} | {'✅' if f['acierto'] else '❌'} | {busq} | {citadas} | "
@@ -142,7 +170,7 @@ def evaluar(preguntas: list[dict], modelo: str, k: int, buscar, responder) -> li
     for i, p in enumerate(preguntas, 1):
         print(f"[{i}/{len(preguntas)}] {p['id']} {p['pregunta']}", flush=True)
         trozos = buscar(p["pregunta"], k)
-        recuperadas = [t["fuente"] for t in trozos]
+        recuperadas = [f"{t['fuente']} · {t['titulo']}" if t.get("titulo") else t["fuente"] for t in trozos]
         try:
             out = responder(p["pregunta"], k=k, trozos=trozos, modelo=modelo)
         except Exception as e:  # RagError u otro: cuenta como falla y sigue con la siguiente

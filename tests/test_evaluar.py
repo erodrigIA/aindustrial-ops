@@ -46,6 +46,31 @@ def test_motivo_dijo_no_esta_con_el_trozo_correcto():
     assert not c["acierto"] and "No está" in c["motivo"]
 
 
+P_SECCION = {"id": "m6", "grupo": "manual", "pregunta": "¿Qué pasa si una foto sale EMPTY?",
+             "frases": ["se sigue"], "fuentes": ["docs/calidad/manual_tornillos.md"],
+             "seccion": "OK, NOK y EMPTY"}
+
+
+def test_no_esta_con_el_archivo_pero_otra_seccion_es_falla_de_busqueda():
+    recuperadas = ["docs/calidad/manual_tornillos.md · Qué hacer si un lote tiene NOK alto / A quién avisar",
+                   "verify/F5.md · Resultado"]
+    c = ev.corregir(P_SECCION, "No está en la documentación.", [], recuperadas)
+    assert not c["acierto"] and c["busqueda"] is True and c["seccion_ok"] is False
+    assert c["motivo"] == "búsqueda: trajo el archivo pero no la sección «OK, NOK y EMPTY»"
+
+
+def test_no_esta_con_la_seccion_correcta_es_falla_de_respuesta():
+    recuperadas = ["docs/calidad/manual_tornillos.md · Qué significa OK, NOK y EMPTY en el sistema"]
+    c = ev.corregir(P_SECCION, "No está en la documentación.", [], recuperadas)
+    assert c["seccion_ok"] is True and c["motivo"] == "respuesta: dijo «No está» con la sección correcta en la mano"
+
+
+def test_seccion_de_otro_archivo_no_cuenta():
+    # la sección coincide de nombre pero el archivo no es el esperado
+    c = ev.corregir(P_SECCION, "No está en la documentación.", [], ["PROJECT.md · OK, NOK y EMPTY"])
+    assert c["busqueda"] is False and c["motivo"].startswith("búsqueda: no trajo")
+
+
 def test_pregunta_no_esta():
     assert ev.corregir(P_NO, "No está en la documentación.", [], ["PROJECT.md"])["acierto"]
     c = ev.corregir(P_NO, "Cuesta 2 dólares.", ["PROJECT.md · x"], ["PROJECT.md"])

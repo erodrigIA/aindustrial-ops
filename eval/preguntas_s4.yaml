@@ -5,6 +5,8 @@
 #   frases:  frases clave que tiene que tener la respuesta. Todas. Una frase con "|" acepta cualquiera de las
 #            alternativas. Se comparan sin mayúsculas, sin tildes y sin espacio antes de "%".
 #   fuentes: archivos que valen como fuente citada (alcanza con que cite uno).
+#   seccion: sección esperada (parte del título del trozo; "|" separa alternativas). Con «No está», evaluar.py
+#            mira si la búsqueda trajo esa sección de una fuente esperada o solo el archivo.
 #   no_esta: true → la respuesta correcta es "No está en la documentación." (sin frases ni fuentes)
 
 preguntas:
@@ -14,41 +16,49 @@ preguntas:
     pregunta: ¿Cuántas secciones tiene el informe de inspección y cuáles son?
     frases: ["5|cinco", "datos generales", "resultados", "eventos", "diagnostico", "recomendaciones"]
     fuentes: [docs/calidad/formato_informe.md]
+    seccion: "Para qué sirve"
   - id: f2
     grupo: formato
     pregunta: ¿Qué datos lleva la sección Datos generales del informe de inspección?
     frases: ["producto", "lote", "sesion|turno", "pc-01", "webcam|replay|explorer"]
     fuentes: [docs/calidad/formato_informe.md]
+    seccion: "Datos generales"
   - id: f3
     grupo: formato
     pregunta: ¿En qué idioma se genera el informe de inspección?
     frases: ["espanol", "ingles", "pantalla"]
     fuentes: [docs/calidad/formato_informe.md]
+    seccion: "Para qué sirve"
   - id: f4
     grupo: formato
     pregunta: ¿Cómo se calcula el % NOK en el informe de inspección?
     frases: ["ok + nok", "empty|vacias"]
     fuentes: [docs/calidad/formato_informe.md, docs/calidad/manual_tornillos.md]
+    seccion: "Resultados y mediciones|OK, NOK y EMPTY"
   - id: f5
     grupo: formato
     pregunta: ¿De dónde salen la temperatura y la humedad del informe?
     frases: ["sim-th01", "bigquery"]
     fuentes: [docs/calidad/formato_informe.md]
+    seccion: "Resultados y mediciones"
   - id: f6
     grupo: formato
     pregunta: ¿Los números del informe los puede calcular o estimar el modelo de lenguaje?
     frases: ["sql", "nunca|no los inventa|no inventa|no puede|no debe|no los calcula|no los estima"]
     fuentes: [docs/calidad/formato_informe.md]
+    seccion: "Para qué sirve"
   - id: f7
     grupo: formato
     pregunta: ¿Cómo se cuentan las caídas de equipos o latidos perdidos en el informe?
     frases: ["offline", "3 latidos|tres latidos", "90 s|90 segundos"]
     fuentes: [docs/calidad/formato_informe.md]
+    seccion: "Eventos"
   - id: f8
     grupo: formato
     pregunta: ¿Qué tiene que incluir la sección Diagnóstico del informe?
     frases: ["causa", "fuente|cita"]
     fuentes: [docs/calidad/formato_informe.md]
+    seccion: "Diagnóstico"
 
   # ---------- manual de calidad (6) ----------
   - id: m1
@@ -56,31 +66,37 @@ preguntas:
     pregunta: ¿Qué hago si un lote tiene NOK alto?
     frases: ["separar", "10 piezas", "jefe de calidad"]
     fuentes: [docs/calidad/manual_tornillos.md]
+    seccion: "NOK alto"
   - id: m2
     grupo: manual
     pregunta: ¿A quién tengo que avisar cuando aparece una alerta de % NOK en un lote?
     frases: ["jefe de calidad"]
     fuentes: [docs/calidad/manual_tornillos.md]
+    seccion: "A quién avisar"
   - id: m3
     grupo: manual
     pregunta: ¿Qué significa EMPTY y cuenta para el % NOK?
     frases: ["tornillo", "no cuenta|no entra|no se cuenta|no se incluye|excluy|no forma parte|no se toma"]
     fuentes: [docs/calidad/manual_tornillos.md, docs/calidad/formato_informe.md]
+    seccion: "OK, NOK y EMPTY"
   - id: m4
     grupo: manual
     pregunta: ¿Cuándo marca el sistema una pieza como NOK?
     frases: ["umbral", "patchcore|puntaje|anomalia"]
     fuentes: [docs/calidad/manual_tornillos.md]
+    seccion: "OK, NOK y EMPTY"
   - id: m5
     grupo: manual
     pregunta: ¿Cuáles son los defectos típicos de un tornillo?
     frases: ["rosca", "cabeza", "oxido|corrosion", "largo"]
     fuentes: [docs/calidad/manual_tornillos.md]
+    seccion: "Defectos típicos"
   - id: m6
     grupo: manual
     pregunta: ¿Qué pasa si una foto sale EMPTY?
     frases: ["no genera aviso|no se avisa|sin aviso|no hay que avisar|no avisar", "registra", "informe"]
     fuentes: [docs/calidad/manual_tornillos.md]
+    seccion: "OK, NOK y EMPTY"
 
   # ---------- proyecto (3) ----------
   - id: p1
@@ -88,16 +104,19 @@ preguntas:
     pregunta: ¿En qué puertos están PostgreSQL y n8n?
     frases: ["5433", "5678"]
     fuentes: [PROJECT.md, plan/S3.md, verify/S3.md]
+    seccion: "Arquitectura|Resultado|E1 · Infra|Notas"
   - id: p2
     grupo: proyecto
     pregunta: ¿Qué hace el workflow W3 de n8n?
     frases: ["resumen", "hora", "alerta"]
     fuentes: [PROJECT.md, plan/S3.md, verify/S3.md, docs/calidad/manual_tornillos.md, docs/calidad/formato_informe.md]
+    seccion: "Arquitectura|E4 · Resumen|Resultado|NOK alto"
   - id: p3
     grupo: proyecto
     pregunta: ¿Cuál es el umbral de alerta de % NOK en la PoC y por qué ese valor?
     frases: ["20%", "modelos"]
     fuentes: [plan/S3.md, docs/calidad/manual_tornillos.md]
+    seccion: "Notas|NOK alto"
 
   # ---------- no está en los docs (3) ----------
   - id: n1
