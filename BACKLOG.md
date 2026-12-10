@@ -14,12 +14,13 @@
 
 ## S4 · pendientes (2026-12-10)
 - [x] E1–E3 hechas: RAG con Haiku 5.5, evaluación 19/20 = 95 % (`eval/resultados_2026-12-09.md`)
-- [ ] Revisar la falla m6 ("a quién aviso si la cámara no muestra imagen"): la búsqueda trae "OK, NOK y EMPTY" y no "A quién avisar" del manual. Opciones a decidir con Ernest: trozo propio para "A quién avisar" o k=4
-- [ ] `tools/evaluar.py`: el motivo "dijo «No está» con el trozo correcto" mira el archivo, no la sección; distinguir sección
-- [ ] Confirmar con Ernest en `docs/calidad/formato_informe.md`: temp/hum desde BigQuery `qedge.telemetry` (`sim-th01`, `temp`/`hum` en el payload) y caída = `offline` o más de 60 s sin latido
-- [ ] `tools/preguntar.py`: la respuesta de Haiku a veces repite la misma idea dos veces (pregunta del puerto de PostgreSQL)
+- [x] m6 estaba mal planteada: EMPTY no genera aviso (regla en el manual); ahora "¿Qué pasa si una foto sale EMPTY?" (E3b, 2026-12-10)
+- [x] `tools/evaluar.py`: con "No está", el motivo mira fuente y sección esperadas (E3b)
+- [x] Formato del informe confirmado: temp/hum desde BigQuery (`sim-th01`); caída = 3 latidos perdidos según el intervalo de cada equipo (pc-01 90 s, KNOT 3 min) (E3b)
+- [x] System de `responder()`: "no repitas la misma idea" (E3b)
+- [x] `notebooks/man_04_yolo_openvino.ipynb` commiteado (aprobado por Ernest)
+- [ ] Informe en el idioma de la pantalla (español o inglés): previsto en el formato; falta implementarlo al generar el informe
 - [ ] E4: agente LangGraph + Langfuse (T11–T13), después E5 cierre (T14–T15)
-- [ ] `notebooks/man_04_yolo_openvino.ipynb` modificado en local sin commitear: decidir si se guarda o se descarta
 
 ## Después
 - [ ] Prueba rápida de YOLO en el Jetson (deseable; viene de S2)
