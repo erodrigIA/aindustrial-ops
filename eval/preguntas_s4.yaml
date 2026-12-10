@@ -12,17 +12,17 @@ preguntas:
   - id: f1
     grupo: formato
     pregunta: ¿Cuántas secciones tiene el informe de inspección y cuáles son?
-    frases: ["6|seis", "identificacion", "origen", "resultados", "condiciones", "eventos", "analisis"]
+    frases: ["5|cinco", "datos generales", "resultados", "eventos", "diagnostico", "recomendaciones"]
     fuentes: [docs/calidad/formato_informe.md]
   - id: f2
     grupo: formato
-    pregunta: ¿Qué datos lleva la sección Identificación del informe de inspección?
-    frases: ["producto", "lote", "sesion|turno", "periodo|fecha"]
+    pregunta: ¿Qué datos lleva la sección Datos generales del informe de inspección?
+    frases: ["producto", "lote", "sesion|turno", "pc-01", "webcam|replay|explorer"]
     fuentes: [docs/calidad/formato_informe.md]
   - id: f3
     grupo: formato
-    pregunta: ¿Qué se informa en la sección Origen del informe?
-    frases: ["pc-01", "webcam|replay|explorer", "knot", "sim-th01", "bigquery"]
+    pregunta: ¿En qué idioma se genera el informe de inspección?
+    frases: ["espanol", "ingles", "pantalla"]
     fuentes: [docs/calidad/formato_informe.md]
   - id: f4
     grupo: formato
@@ -42,12 +42,12 @@ preguntas:
   - id: f7
     grupo: formato
     pregunta: ¿Cómo se cuentan las caídas de equipos o latidos perdidos en el informe?
-    frases: ["offline", "60 segundos|60 s"]
+    frases: ["offline", "3 latidos|tres latidos", "90 s|90 segundos"]
     fuentes: [docs/calidad/formato_informe.md]
   - id: f8
     grupo: formato
-    pregunta: ¿Qué tiene que incluir la sección Análisis del informe?
-    frases: ["causa", "manual", "fuente|cita"]
+    pregunta: ¿Qué tiene que incluir la sección Diagnóstico del informe?
+    frases: ["causa", "fuente|cita"]
     fuentes: [docs/calidad/formato_informe.md]
 
   # ---------- manual de calidad (6) ----------
