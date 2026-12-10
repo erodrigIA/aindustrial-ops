@@ -1,0 +1,114 @@
+# S4 · E3 · Preguntas para evaluar el RAG (tools/evaluar.py).
+#
+# Cada pregunta:
+#   id, grupo (formato | manual | proyecto | no_esta), pregunta
+#   frases:  frases clave que tiene que tener la respuesta. Todas. Una frase con "|" acepta cualquiera de las
+#            alternativas. Se comparan sin mayúsculas, sin tildes y sin espacio antes de "%".
+#   fuentes: archivos que valen como fuente citada (alcanza con que cite uno).
+#   no_esta: true → la respuesta correcta es "No está en la documentación." (sin frases ni fuentes)
+
+preguntas:
+  # ---------- formato del informe (8) ----------
+  - id: f1
+    grupo: formato
+    pregunta: ¿Cuántas secciones tiene el informe de inspección y cuáles son?
+    frases: ["6|seis", "identificacion", "origen", "resultados", "condiciones", "eventos", "analisis"]
+    fuentes: [docs/calidad/formato_informe.md]
+  - id: f2
+    grupo: formato
+    pregunta: ¿Qué datos lleva la sección Identificación del informe de inspección?
+    frases: ["producto", "lote", "sesion|turno", "periodo|fecha"]
+    fuentes: [docs/calidad/formato_informe.md]
+  - id: f3
+    grupo: formato
+    pregunta: ¿Qué se informa en la sección Origen del informe?
+    frases: ["pc-01", "webcam|replay|explorer", "knot", "sim-th01", "bigquery"]
+    fuentes: [docs/calidad/formato_informe.md]
+  - id: f4
+    grupo: formato
+    pregunta: ¿Cómo se calcula el % NOK en el informe de inspección?
+    frases: ["ok + nok", "empty|vacias"]
+    fuentes: [docs/calidad/formato_informe.md, docs/calidad/manual_tornillos.md]
+  - id: f5
+    grupo: formato
+    pregunta: ¿De dónde salen la temperatura y la humedad del informe?
+    frases: ["sim-th01", "bigquery"]
+    fuentes: [docs/calidad/formato_informe.md]
+  - id: f6
+    grupo: formato
+    pregunta: ¿Los números del informe los puede calcular o estimar el modelo de lenguaje?
+    frases: ["sql", "nunca|no los inventa|no inventa|no puede|no debe|no los calcula|no los estima"]
+    fuentes: [docs/calidad/formato_informe.md]
+  - id: f7
+    grupo: formato
+    pregunta: ¿Cómo se cuentan las caídas de equipos o latidos perdidos en el informe?
+    frases: ["offline", "60 segundos|60 s"]
+    fuentes: [docs/calidad/formato_informe.md]
+  - id: f8
+    grupo: formato
+    pregunta: ¿Qué tiene que incluir la sección Análisis del informe?
+    frases: ["causa", "manual", "fuente|cita"]
+    fuentes: [docs/calidad/formato_informe.md]
+
+  # ---------- manual de calidad (6) ----------
+  - id: m1
+    grupo: manual
+    pregunta: ¿Qué hago si un lote tiene NOK alto?
+    frases: ["separar", "10 piezas", "jefe de calidad"]
+    fuentes: [docs/calidad/manual_tornillos.md]
+  - id: m2
+    grupo: manual
+    pregunta: ¿A quién tengo que avisar cuando aparece una alerta de % NOK en un lote?
+    frases: ["jefe de calidad"]
+    fuentes: [docs/calidad/manual_tornillos.md]
+  - id: m3
+    grupo: manual
+    pregunta: ¿Qué significa EMPTY y cuenta para el % NOK?
+    frases: ["tornillo", "no cuenta|no entra|no se cuenta|no se incluye|excluy|no forma parte|no se toma"]
+    fuentes: [docs/calidad/manual_tornillos.md, docs/calidad/formato_informe.md]
+  - id: m4
+    grupo: manual
+    pregunta: ¿Cuándo marca el sistema una pieza como NOK?
+    frases: ["umbral", "patchcore|puntaje|anomalia"]
+    fuentes: [docs/calidad/manual_tornillos.md]
+  - id: m5
+    grupo: manual
+    pregunta: ¿Cuáles son los defectos típicos de un tornillo?
+    frases: ["rosca", "cabeza", "oxido|corrosion", "largo"]
+    fuentes: [docs/calidad/manual_tornillos.md]
+  - id: m6
+    grupo: manual
+    pregunta: ¿A quién aviso si la cámara no muestra imagen o salen muchas EMPTY seguidas?
+    frases: ["responsable del sistema de inspeccion"]
+    fuentes: [docs/calidad/manual_tornillos.md]
+
+  # ---------- proyecto (3) ----------
+  - id: p1
+    grupo: proyecto
+    pregunta: ¿En qué puertos están PostgreSQL y n8n?
+    frases: ["5433", "5678"]
+    fuentes: [PROJECT.md, plan/S3.md, verify/S3.md]
+  - id: p2
+    grupo: proyecto
+    pregunta: ¿Qué hace el workflow W3 de n8n?
+    frases: ["resumen", "hora", "alerta"]
+    fuentes: [PROJECT.md, plan/S3.md, verify/S3.md, docs/calidad/manual_tornillos.md, docs/calidad/formato_informe.md]
+  - id: p3
+    grupo: proyecto
+    pregunta: ¿Cuál es el umbral de alerta de % NOK en la PoC y por qué ese valor?
+    frases: ["20%", "modelos"]
+    fuentes: [plan/S3.md, docs/calidad/manual_tornillos.md]
+
+  # ---------- no está en los docs (3) ----------
+  - id: n1
+    grupo: no_esta
+    pregunta: ¿Cuál es el precio de un tornillo M6?
+    no_esta: true
+  - id: n2
+    grupo: no_esta
+    pregunta: ¿Cuántos operarios trabajan en el turno de noche?
+    no_esta: true
+  - id: n3
+    grupo: no_esta
+    pregunta: ¿Qué marca de acero compra la planta para fabricar los tornillos?
+    no_esta: true
