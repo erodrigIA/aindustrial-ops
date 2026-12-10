@@ -78,8 +78,8 @@ preguntas:
     fuentes: [docs/calidad/manual_tornillos.md]
   - id: m6
     grupo: manual
-    pregunta: ¿A quién aviso si la cámara no muestra imagen o salen muchas EMPTY seguidas?
-    frases: ["responsable del sistema de inspeccion"]
+    pregunta: ¿Qué pasa si una foto sale EMPTY?
+    frases: ["no genera aviso|no se avisa|sin aviso|no hay que avisar|no avisar", "registra", "informe"]
     fuentes: [docs/calidad/manual_tornillos.md]
 
   # ---------- proyecto (3) ----------

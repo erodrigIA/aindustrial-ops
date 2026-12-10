@@ -36,6 +36,10 @@ ese tornillo es NOK.
   defecto del producto: no cuenta en el % NOK. Muchas EMPTY seguidas suelen ser un problema de cámara o de
   alimentación de piezas, no de calidad.
 
+**Regla para EMPTY:** una foto EMPTY **no genera aviso**. Si no hay pieza, se registra la foto vacía, se sigue con la
+inspección y se cuenta en el informe de inspección (sección Resultados y mediciones, fila EMPTY). No hay que avisar a
+nadie ni parar la línea por una foto vacía.
+
 El **% NOK** de un lote o de una hora es NOK / (OK + NOK) × 100. Las vacías no entran en la cuenta. Así lo calculan
 las vistas de PostgreSQL (`v_nok_por_hora`, `v_nok_por_lote`), el resumen por hora de n8n y Analytics › Data Producto
 en QEdge.
@@ -68,7 +72,7 @@ Nunca liberar un lote con alerta solo porque "las últimas piezas salieron bien"
 |---|---|---|
 | Alerta de % NOK en un lote | **Jefe de calidad** | En el momento, por el canal de la planta. Él decide si el lote se bloquea, se reinspecciona o se libera |
 | El defecto parece del proceso (herramienta, máquina) | **Supervisor de turno** | En el momento; puede parar la línea |
-| Muchas EMPTY seguidas o la cámara no muestra imagen | **Responsable del sistema de inspección** | Mismo turno; revisa cámara, iluminación y el nodo `pc-01` |
+| La cámara no muestra imagen | **Responsable del sistema de inspección** | Mismo turno; revisa cámara, iluminación y el nodo `pc-01` |
 | Falso NOK repetido (piezas buenas marcadas NOK) | **Responsable del sistema de inspección** y jefe de calidad | Con 3 o 4 imágenes de ejemplo |
 | El nodo aparece offline en QEdge | **Responsable del sistema de inspección** | Mismo turno; mientras tanto, inspección manual |
 
