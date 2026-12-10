@@ -1,10 +1,12 @@
 """S4 · Preguntarle a la documentación del proyecto desde la consola.
 
 Uso:
-  .venv\\Scripts\\python tools\\preguntar.py "¿Qué hago si un lote tiene NOK alto?" [--k 5]
+  .venv\\Scripts\\python tools\\preguntar.py "¿Qué hago si un lote tiene NOK alto?" [--k 3]
   .venv\\Scripts\\python tools\\preguntar.py "pregunta" --solo-buscar     # top k sin llamar a Claude (sin costo)
+  .venv\\Scripts\\python tools\\preguntar.py --costos                     # resumen de data/rag_costos.csv
 
-Muestra la respuesta, las fuentes citadas y los tokens usados. Sale con 1 si hay un error (base, clave, red).
+Muestra la respuesta, las fuentes citadas, los tokens y el costo. El modelo sale de RAG_MODELO en infra/.env
+(vacío = claude-haiku-5-5). Sale con 1 si hay un error (base, clave, red).
 """
 from __future__ import annotations
 
@@ -20,17 +22,47 @@ os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from agents.rag import MODELO_LLM, RagError, buscar, responder  # noqa: E402
+from agents.rag import COSTOS_CSV, K_POR_DEFECTO, RagError, buscar, responder, resumen_costos  # noqa: E402
+
+
+def usd(v: float | None) -> str:
+    return "-" if v is None else f"US$ {v:.5f}"
+
+
+def mostrar_costos() -> int:
+    r = resumen_costos()
+    if not r["preguntas"]:
+        print(f"Sin registros en {COSTOS_CSV}")
+        return 0
+    print(f"Costos del RAG ({COSTOS_CSV.relative_to(COSTOS_CSV.parents[1]).as_posix()})")
+    print(f"  preguntas: {r['preguntas']}")
+    print(f"  total: {usd(r['total'])}")
+    print(f"  promedio por pregunta: {usd(r['promedio'])}")
+    print("  por modelo:")
+    for modelo, (n, total) in r["por_modelo"].items():
+        print(f"    {modelo}: {n} preguntas, {usd(total)} (promedio {usd(total / n)})")
+    print("  por día:")
+    for dia, total in r["por_dia"].items():
+        print(f"    {dia}: {usd(total)}")
+    print(f"  proyección con el promedio de los días con uso: 7 días {usd(r['proyeccion_7'])}, "
+          f"30 días {usd(r['proyeccion_30'])}")
+    return 0
 
 
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description="Preguntarle a la documentación de aindustrial-ops")
-    ap.add_argument("pregunta")
-    ap.add_argument("--k", type=int, default=5, help="trozos a buscar (default 5)")
+    ap.add_argument("pregunta", nargs="?")
+    ap.add_argument("--k", type=int, default=K_POR_DEFECTO, help=f"trozos a buscar (default {K_POR_DEFECTO})")
     ap.add_argument("--solo-buscar", action="store_true", help="solo listar los trozos, sin llamar a Claude")
+    ap.add_argument("--costos", action="store_true", help="resumen de costos de data/rag_costos.csv")
     args = ap.parse_args()
+
+    if args.costos:
+        return mostrar_costos()
+    if not args.pregunta:
+        ap.error("falta la pregunta (o usá --costos)")
 
     try:
         if args.solo_buscar:
@@ -50,7 +82,8 @@ def main() -> int:
     for f in r["fuentes"] or ["(ninguna citada)"]:
         print(f"  - {f}")
     sim = f"{r['similitud_max']:.3f}" if r["similitud_max"] is not None else "-"
-    print(f"\nTokens: entrada {r['tokens_entrada']}, salida {r['tokens_salida']} · similitud máx {sim} · {MODELO_LLM}")
+    print(f"\nTokens: entrada {r['tokens_entrada']}, salida {r['tokens_salida']}, caché {r['tokens_cache']} · "
+          f"costo {usd(r['costo_usd'])} · similitud máx {sim} · {r['modelo']}")
     return 0
 
 
