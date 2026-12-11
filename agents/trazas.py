@@ -19,8 +19,10 @@ _estado: dict = {"cliente": None, "probado": False}
 
 
 def _crear(publica: str, secreta: str, base_url: str | None):
-    from langfuse import Langfuse
-    return Langfuse(public_key=publica, secret_key=secreta, base_url=base_url, timeout=TIMEOUT_S)
+    from langfuse import Langfuse, is_langfuse_span
+    # Solo nuestras observaciones: el SDK de Anthropic emite su propio span por llamada y el costo saldría doble.
+    return Langfuse(public_key=publica, secret_key=secreta, base_url=base_url, timeout=TIMEOUT_S,
+                    should_export_span=is_langfuse_span)
 
 
 def cliente():
