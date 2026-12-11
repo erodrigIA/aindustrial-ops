@@ -33,7 +33,7 @@ preguntas:
     grupo: formato
     pregunta: ¿Cómo se calcula el % NOK en el informe de inspección?
     frases: ["ok + nok", "empty|vacias"]
-    fuentes: [docs/calidad/formato_informe.md, docs/calidad/manual_tornillos.md]
+    fuentes: [docs/calidad/formato_informe.md, referencia/manual.md]
     seccion: "Resultados y mediciones|OK, NOK y EMPTY"
   - id: f5
     grupo: formato
@@ -65,37 +65,37 @@ preguntas:
     grupo: manual
     pregunta: ¿Qué hago si un lote tiene NOK alto?
     frases: ["separar", "10 piezas", "jefe de calidad"]
-    fuentes: [docs/calidad/manual_tornillos.md]
+    fuentes: [referencia/manual.md]
     seccion: "NOK alto"
   - id: m2
     grupo: manual
     pregunta: ¿A quién tengo que avisar cuando aparece una alerta de % NOK en un lote?
     frases: ["jefe de calidad"]
-    fuentes: [docs/calidad/manual_tornillos.md]
+    fuentes: [referencia/manual.md]
     seccion: "A quién avisar"
   - id: m3
     grupo: manual
     pregunta: ¿Qué significa EMPTY y cuenta para el % NOK?
     frases: ["tornillo", "no cuenta|no entra|no se cuenta|no se incluye|excluy|no forma parte|no se toma"]
-    fuentes: [docs/calidad/manual_tornillos.md, docs/calidad/formato_informe.md]
+    fuentes: [referencia/manual.md, docs/calidad/formato_informe.md]
     seccion: "OK, NOK y EMPTY"
   - id: m4
     grupo: manual
     pregunta: ¿Cuándo marca el sistema una pieza como NOK?
     frases: ["umbral", "patchcore|puntaje|anomalia"]
-    fuentes: [docs/calidad/manual_tornillos.md]
+    fuentes: [referencia/manual.md]
     seccion: "OK, NOK y EMPTY"
   - id: m5
     grupo: manual
     pregunta: ¿Cuáles son los defectos típicos de un tornillo?
     frases: ["rosca", "cabeza", "oxido|corrosion", "largo"]
-    fuentes: [docs/calidad/manual_tornillos.md]
+    fuentes: [referencia/manual.md]
     seccion: "Defectos típicos"
   - id: m6
     grupo: manual
     pregunta: ¿Qué pasa si una foto sale EMPTY?
     frases: ["no genera aviso|no se avisa|sin aviso|no hay que avisar|no avisar", "registra", "informe"]
-    fuentes: [docs/calidad/manual_tornillos.md]
+    fuentes: [referencia/manual.md]
     seccion: "OK, NOK y EMPTY"
 
   # ---------- proyecto (3) ----------
@@ -109,13 +109,13 @@ preguntas:
     grupo: proyecto
     pregunta: ¿Qué hace el workflow W3 de n8n?
     frases: ["resumen", "hora", "alerta"]
-    fuentes: [PROJECT.md, plan/S3.md, verify/S3.md, docs/calidad/manual_tornillos.md, docs/calidad/formato_informe.md]
+    fuentes: [PROJECT.md, plan/S3.md, verify/S3.md, referencia/manual.md, docs/calidad/formato_informe.md]
     seccion: "Arquitectura|E4 · Resumen|Resultado|NOK alto"
   - id: p3
     grupo: proyecto
     pregunta: ¿Cuál es el umbral de alerta de % NOK en la PoC y por qué ese valor?
     frases: ["20%", "modelos"]
-    fuentes: [plan/S3.md, docs/calidad/manual_tornillos.md]
+    fuentes: [plan/S3.md, referencia/manual.md]
     seccion: "Notas|NOK alto"
 
   # ---------- no está en los docs (3) ----------

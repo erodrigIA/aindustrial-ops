@@ -78,3 +78,15 @@ Nunca liberar un lote con alerta solo porque "las últimas piezas salieron bien"
 
 El operador no libera ni descarta lotes por su cuenta: separa, anota y avisa. El sistema de inspección da una señal,
 no controla la máquina.
+
+## Acciones
+
+Ante una alerta de % NOK, el agente propone una sola de estas acciones (por su id) y una persona la aprueba o la
+rechaza. Ninguna se ejecuta sola. Para agregar o sacar una acción, se cambia esta tabla y se reemplaza el manual.
+
+| id | Cuándo | A quién avisar |
+|---|---|---|
+| bloquear_lote | % NOK sobre el umbral y el defecto parece real | Jefe de calidad (decide liberar, reinspeccionar o descartar) |
+| revisar_sistema | Patrón de falso NOK: piezas buenas marcadas NOK, cámara, iluminación | Responsable del sistema de inspección |
+| avisar_supervisor | El defecto parece del proceso (herramienta, máquina) | Supervisor de turno |
+| sin_accion | Alerta con pocas piezas o ya resuelta | Nadie; queda el registro |

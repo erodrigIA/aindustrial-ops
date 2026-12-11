@@ -8,12 +8,16 @@ Corpus: docs/**/*.md, PROJECT.md, BACKLOG.md, verify/*.md, plan/*.md y recipes/*
 - Cada trozo lleva hash = sha256(fuente + texto) único: INSERT ... ON CONFLICT (hash) DO NOTHING. Correrlo dos veces
   no duplica, y solo calcula embeddings de los trozos nuevos.
 - Borra los trozos de archivos que ya no existen y los de versiones viejas de un archivo que cambió.
+- S5: el manual es el de referencia (data/referencia/manual.md, agents/referencia.py) con fuente
+  "referencia/manual.md"; la semilla docs/calidad/manual_tornillos.md no entra, así hay una sola fuente del manual.
 
-Uso:  .venv\\Scripts\\python tools\\rag_indexar.py
+Uso:  .venv\\Scripts\\python tools\\rag_indexar.py                      todo el corpus
+      .venv\\Scripts\\python tools\\rag_indexar.py --solo-referencia    solo el manual; borra solo sus trozos viejos
 Necesita infra levantada (PostgreSQL en localhost:5433) y infra/sql/03_rag.sql aplicado.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import re
 import sys
@@ -22,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from agents import referencia  # noqa: E402
 from agents.db import conectar, leer_env  # noqa: E402,F401  (leer_env queda exportado como antes)
 
 PATRONES = ["docs/**/*.md", "PROJECT.md", "BACKLOG.md", "verify/*.md", "plan/*.md", "recipes/*.yaml"]
@@ -30,10 +35,11 @@ MIN_PALABRAS, MAX_PALABRAS = 200, 800
 
 
 def archivos() -> list[Path]:
+    """Archivos del repo que entran al corpus (sin la semilla del manual: entra el de referencia)."""
     vistos = set()
     for patron in PATRONES:
         for p in sorted(ROOT.glob(patron)):
-            if p.is_file():
+            if p.is_file() and p.resolve() != referencia.SEMILLA.resolve():
                 vistos.add(p)
     return sorted(vistos)
 
@@ -95,8 +101,8 @@ def juntar(secciones: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return out
 
 
-def trozos_de(path: Path) -> list[dict]:
-    fuente = path.relative_to(ROOT).as_posix()
+def trozos_de(path: Path, fuente: str | None = None) -> list[dict]:
+    fuente = fuente or path.relative_to(ROOT).as_posix()
     texto = path.read_text(encoding="utf-8").replace("\r\n", "\n")
     if path.suffix == ".md":
         secciones = []
@@ -110,10 +116,27 @@ def trozos_de(path: Path) -> list[dict]:
             for titulo, t in partes if t.strip()]
 
 
-def main() -> int:
+def trozos_referencia() -> list[dict]:
+    """Trozos del manual de referencia vigente (lo crea desde la semilla si no está)."""
+    return trozos_de(referencia.asegurar(), referencia.FUENTE)
+
+
+def borrar_viejos(conn, hashes: set[str], solo_referencia: bool) -> int:
+    """Borra los trozos que ya no están. Con solo_referencia, solo los del manual: el resto no se toca."""
+    if solo_referencia:
+        return conn.execute("DELETE FROM rag.trozos WHERE fuente = %s AND NOT (hash = ANY(%s))",
+                            (referencia.FUENTE, list(hashes))).rowcount
+    return conn.execute("DELETE FROM rag.trozos WHERE NOT (hash = ANY(%s))", (list(hashes),)).rowcount
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Indexa la documentación en pgvector (rag.trozos)")
+    ap.add_argument("--solo-referencia", action="store_true",
+                    help="indexa solo el manual de referencia y borra solo sus trozos viejos")
+    args = ap.parse_args(argv)
     t0 = time.monotonic()
-    lista = archivos()
-    trozos = [tr for p in lista for tr in trozos_de(p)]
+    lista = [] if args.solo_referencia else archivos()
+    trozos = [tr for p in lista for tr in trozos_de(p)] + trozos_referencia()
     hashes = {tr["hash"] for tr in trozos}
 
     with conectar() as conn:
@@ -132,15 +155,20 @@ def main() -> int:
                     [(tr["fuente"], tr["titulo"], tr["texto"], tr["hash"], v) for tr, v in zip(nuevos, vectores)])
 
         # trozos de archivos que ya no existen o de versiones viejas de un archivo
-        borrados = conn.execute("DELETE FROM rag.trozos WHERE NOT (hash = ANY(%s))", (list(hashes),)).rowcount
-        total = conn.execute("SELECT count(*) FROM rag.trozos").fetchone()[0]
+        borrados = borrar_viejos(conn, hashes, args.solo_referencia)
+        if args.solo_referencia:
+            total = conn.execute("SELECT count(*) FROM rag.trozos WHERE fuente = %s", (referencia.FUENTE,)).fetchone()[0]
+        else:
+            total = conn.execute("SELECT count(*) FROM rag.trozos").fetchone()[0]
 
     largos = [palabras(tr["texto"]) for tr in trozos]
-    print(f"archivos: {len(lista)}")
+    v = referencia.vigente()
+    print(f"manual de referencia: {referencia.FUENTE} (versión {v['version']}, sha256 {v['sha256'][:12]}…)")
+    print(f"archivos: {len(lista) + 1}" + (" (solo el manual)" if args.solo_referencia else ""))
     print(f"trozos en el corpus: {len(trozos)} (palabras por trozo: mín {min(largos)}, máx {max(largos)})")
     print(f"trozos nuevos: {len(nuevos)}")
     print(f"trozos borrados: {borrados}")
-    print(f"trozos totales en rag.trozos: {total}")
+    print(f"trozos totales en rag.trozos{' del manual' if args.solo_referencia else ''}: {total}")
     print(f"tiempo: {time.monotonic() - t0:.0f} s")
     return 0 if total == len(trozos) else 1
 
