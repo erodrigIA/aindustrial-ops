@@ -32,7 +32,7 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from agents import datos, rag  # noqa: E402
+from agents import datos, rag, trazas  # noqa: E402
 
 CARPETA = ROOT / "data" / "informes"
 TZ = ZoneInfo(datos.ZONA)
@@ -162,7 +162,7 @@ SYSTEM = (
 
 PEDIDO = """Escribí en {lengua}, breve, con EXACTAMENTE estos 5 títulos y nada antes del primero:
 ### QUE_PASO
-(2 o 3 oraciones con los números de DATOS: % NOK y umbral, horas con alerta, caídas.)
+(2 o 3 oraciones con los números de DATOS: % NOK y umbral, horas con alerta, caídas. Sin citas: estos números salen de la base, no del manual.)
 ### CAUSAS
 (2 a 4 viñetas "- " con posibles causas según el manual y las condiciones del período, cada una con su cita.)
 ### RECOMENDACIONES
@@ -222,6 +222,9 @@ def parsear(texto: str) -> dict:
     for m in re.finditer(r"^###\s*(\w+)\s*\n(.*?)(?=^###\s*\w+\s*$|\Z)", texto, re.S | re.M):
         if m.group(1).upper() in partes:
             partes[m.group(1).upper()] = m.group(2).strip()
+    # Los números de SQL no llevan cita del manual: se quitan si Claude las puso igual.
+    for clave in ("QUE_PASO", "CAUSA_PROBABLE", "QUE_HACER"):
+        partes[clave] = re.sub(r"[ \t]*\[[^\]\n]*·[^\]\n]*\]", "", partes[clave]).strip()
     return partes
 
 
@@ -232,20 +235,15 @@ def vinetas(texto: str) -> list[str]:
 def redactar(d: dict, idioma: str, client=None, modelo: str | None = None, trozos=None) -> dict:
     modelo = modelo or rag.modelo_configurado()
     trozos = trozos_manual() if trozos is None else trozos
-    r = rag._llamar(client or rag._cliente(), pedido(d, trozos, idioma, modelo))
-    u = r.usage
-    lectura = getattr(u, "cache_read_input_tokens", 0) or 0
-    escritura = getattr(u, "cache_creation_input_tokens", 0) or 0
-    costo = rag.costo_usd(modelo, u.input_tokens, u.output_tokens, lectura, escritura)
-    rag.registrar_costo(modelo, u.input_tokens, u.output_tokens, lectura + escritura, costo)
+    usados = [f"{t['fuente']} · {t['titulo']}" for t in trozos]
+    r, uso = rag.llamar_y_registrar(client or rag._cliente(), pedido(d, trozos, idioma, modelo), "informe.redactar",
+                                    metadata={"lote": d.get("lote"), "idioma": idioma, "trozos": usados})
     texto = "".join(getattr(b, "text", "") for b in r.content if getattr(b, "type", "") == "text")
     if not texto.strip():
         raise InformeError(f"Claude no devolvió texto (motivo: {r.stop_reason}). No se guarda el informe.")
     if r.stop_reason == "max_tokens":
         raise InformeError(f"El análisis quedó cortado ({MAX_TOKENS_INFORME} tokens). No se guarda el informe.")
-    return {**parsear(texto), "modelo": modelo, "costo_usd": costo, "tokens_entrada": u.input_tokens,
-            "tokens_salida": u.output_tokens, "tokens_cache": lectura + escritura,
-            "trozos": [f"{t['fuente']} · {t['titulo']}" for t in trozos]}
+    return {**parsear(texto), **uso, "trozos": usados}
 
 
 # ---------- armado ----------
@@ -468,25 +466,32 @@ def main() -> int:
     ap.add_argument("--hasta", help="AAAA-MM-DDTHH:MM (con --desde)")
     ap.add_argument("--idioma", choices=["es", "en"], default="es", help="idioma de la pantalla (default es)")
     args = ap.parse_args()
+    pide = {"lote": args.lote, "desde": args.desde, "hasta": args.hasta, "idioma": args.idioma}
     try:
-        d = recolectar(lote=args.lote, desde=args.desde, hasta=args.hasta)
-        ia = redactar(d, args.idioma)
-        md = armar_md(d, ia, args.idioma)
-        nombre = f"informe_{(args.lote or 'periodo')}_{datetime.now(TZ):%Y%m%d_%H%M%S}"
-        CARPETA.mkdir(parents=True, exist_ok=True)
-        (CARPETA / f"{nombre}.md").write_text(md, encoding="utf-8", newline="\n")
-        pdf = armar_pdf(d, ia, CARPETA / f"{nombre}.pdf", args.idioma)
-        informe_id = guardar(d, ia, md, pdf, args.idioma)
+        with trazas.observacion("informe", "chain", input=pide) as obs:
+            d = recolectar(lote=args.lote, desde=args.desde, hasta=args.hasta)
+            ia = redactar(d, args.idioma)
+            md = armar_md(d, ia, args.idioma)
+            nombre = f"informe_{(args.lote or 'periodo')}_{datetime.now(TZ):%Y%m%d_%H%M%S}"
+            CARPETA.mkdir(parents=True, exist_ok=True)
+            (CARPETA / f"{nombre}.md").write_text(md, encoding="utf-8", newline="\n")
+            pdf = armar_pdf(d, ia, CARPETA / f"{nombre}.pdf", args.idioma)
+            informe_id = guardar(d, ia, md, pdf, args.idioma)
+            r = resumen(d, ia)
+            obs.update(output={**r, "informe_id": informe_id, "pdf": pdf.relative_to(ROOT).as_posix()},
+                       metadata={"costo_usd": ia["costo_usd"], "trozos": ia["trozos"]})
     except (InformeError, datos.DatosError, rag.RagError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
+        trazas.enviar()
         return 1
-    r = resumen(d, ia)
     print(f"Informe #{informe_id} · {r['lote'] or 'período'} · {hora(r['desde'], '%d/%m/%Y %H:%M')} – {hora(r['hasta'])}")
     print(f"  % NOK {num(r['pct_nok'], args.idioma, 1, ' %')} ({'supera' if r['supera_umbral'] else 'dentro de'} "
           f"el umbral de {num(r['umbral_pct'], args.idioma, 0, ' %')}) · alertas {r['alertas']} · caídas {r['caidas']}")
     print(f"  causa probable: {r['causa_probable']}")
     print(f"  qué hacer: {r['que_hacer']}")
     print(f"  PDF: {pdf.relative_to(ROOT).as_posix()} · costo US$ {ia['costo_usd'] or 0:.5f} · {ia['modelo']}")
+    enlace = trazas.url(obs.trace_id) if trazas.enviar() else None
+    print(f"  traza: {enlace or 'sin traza (Langfuse no disponible)'}")
     return 0
 
 

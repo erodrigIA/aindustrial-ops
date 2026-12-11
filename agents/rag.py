@@ -196,6 +196,38 @@ def _llamar(client, pedido: dict):
         raise RagError("No hay conexión con la API de Anthropic (¿internet?).") from None
 
 
+def _salida(r):
+    """Lo que devolvió Claude, para la traza: el texto y las herramientas pedidas."""
+    texto = "".join(getattr(b, "text", "") for b in r.content if getattr(b, "type", "") == "text")
+    usos = [{"herramienta": b.name, "entrada": b.input} for b in r.content if getattr(b, "type", "") == "tool_use"]
+    return {"texto": texto, "herramientas": usos} if usos else texto
+
+
+def llamar_y_registrar(client, pedido: dict, nombre: str, costos_csv: Path | None = None,
+                       metadata: dict | None = None):
+    """Una llamada a Claude: costo en data/rag_costos.csv y generación en Langfuse (si hay).
+
+    Devuelve (respuesta, uso) con uso = {modelo, tokens_entrada, tokens_salida, tokens_cache, costo_usd}.
+    """
+    from agents import trazas
+    modelo = pedido["model"]
+    with trazas.observacion(nombre, "generation", model=modelo, input=pedido["messages"], metadata=metadata,
+                            model_parameters={"max_tokens": pedido["max_tokens"]}) as obs:
+        r = _llamar(client, pedido)
+        u = r.usage
+        lectura = getattr(u, "cache_read_input_tokens", 0) or 0
+        escritura = getattr(u, "cache_creation_input_tokens", 0) or 0
+        costo = costo_usd(modelo, u.input_tokens, u.output_tokens, lectura, escritura)
+        registrar_costo(modelo, u.input_tokens, u.output_tokens, lectura + escritura, costo, costos_csv)
+        obs.update(output=_salida(r),
+                   usage_details={"input": u.input_tokens, "output": u.output_tokens,
+                                  "cache_read_input_tokens": lectura, "cache_creation_input_tokens": escritura},
+                   cost_details={"total": costo},
+                   metadata={**(metadata or {}), "stop_reason": r.stop_reason})
+    return r, {"modelo": modelo, "tokens_entrada": u.input_tokens, "tokens_salida": u.output_tokens,
+               "tokens_cache": lectura + escritura, "costo_usd": costo, "traza": obs.trace_id}
+
+
 def responder(pregunta: str, k: int = K_POR_DEFECTO, client=None, trozos: list[dict] | None = None,
               modelo: str | None = None, costos_csv: Path | None = None) -> dict:
     """Respuesta de Claude con los k trozos más parecidos.
@@ -211,14 +243,10 @@ def responder(pregunta: str, k: int = K_POR_DEFECTO, client=None, trozos: list[d
         return {"respuesta": NO_ESTA, "fuentes": [], "similitud_max": None, "modelo": modelo,
                 "tokens_entrada": 0, "tokens_salida": 0, "tokens_cache": 0, "costo_usd": 0.0}
 
-    r = _llamar(client or _cliente(), _pedido(modelo, pregunta, trozos))
-    u = r.usage
-    lectura = getattr(u, "cache_read_input_tokens", 0) or 0
-    escritura = getattr(u, "cache_creation_input_tokens", 0) or 0
-    costo = costo_usd(modelo, u.input_tokens, u.output_tokens, lectura, escritura)
-    registrar_costo(modelo, u.input_tokens, u.output_tokens, lectura + escritura, costo, costos_csv)
-    uso = {"similitud_max": sim_max, "modelo": modelo, "tokens_entrada": u.input_tokens,
-           "tokens_salida": u.output_tokens, "tokens_cache": lectura + escritura, "costo_usd": costo}
+    r, uso = llamar_y_registrar(client or _cliente(), _pedido(modelo, pregunta, trozos), "rag.responder", costos_csv,
+                                metadata={"trozos": [f"{t['fuente']} · {t['titulo']} ({t['similitud']:.2f})"
+                                                     for t in trozos]})
+    uso = {"similitud_max": sim_max, **uso}
 
     if r.stop_reason == "refusal":
         motivo = getattr(getattr(r, "stop_details", None), "category", None)

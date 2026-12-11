@@ -51,6 +51,13 @@ def test_parsear_las_5_partes_y_vinetas():
     assert inf.parsear("texto sin títulos")["CAUSAS"] == ""
 
 
+def test_numeros_de_sql_sin_cita_del_manual():
+    t = RESPUESTA.replace("umbral de 20 %.", "umbral de 20 %. [docs/calidad/manual_tornillos.md · Qué hacer si un lote tiene NOK alto]")
+    p = inf.parsear(t)
+    assert p["QUE_PASO"] == "El lote cerró con 84,9 % NOK, sobre el umbral de 20 %."
+    assert "[docs/calidad/manual_tornillos.md · Defectos típicos de un tornillo]" in p["CAUSAS"]
+
+
 def test_numeros_en_el_idioma_de_la_pantalla():
     assert inf.num(84.9, "es", 1, " %") == "84,9 %" and inf.num(84.9, "en", 1, " %") == "84.9 %"
     assert inf.num(None, "es") == "sin datos" and inf.num(None, "en") == "no data"

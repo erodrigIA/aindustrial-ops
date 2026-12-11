@@ -23,6 +23,7 @@ os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from agents import trazas  # noqa: E402
 from agents.rag import COSTOS_CSV, K_POR_DEFECTO, RagError, buscar, responder, resumen_costos  # noqa: E402
 
 
@@ -50,6 +51,12 @@ def mostrar_costos() -> int:
     return 0
 
 
+def mostrar_traza(trace_id: str | None) -> None:
+    """Manda las trazas pendientes a Langfuse y muestra el enlace (o que no hubo traza)."""
+    enlace = trazas.url(trace_id) if trazas.enviar() else None
+    print(f"Traza: {enlace or 'sin traza (Langfuse no disponible)'}")
+
+
 def preguntar_agente(pregunta: str) -> int:
     from agents import agente
     try:
@@ -66,6 +73,7 @@ def preguntar_agente(pregunta: str) -> int:
             print(f"  - {f}")
     print(f"\nTokens: entrada {r['tokens_entrada']}, salida {r['tokens_salida']}, caché {r['tokens_cache']} · "
           f"{r['vueltas']} llamadas a Claude · costo {usd(r['costo_usd'])} · {r['modelo']}")
+    mostrar_traza(r.get("traza"))
     return 0
 
 
@@ -108,6 +116,7 @@ def main() -> int:
     sim = f"{r['similitud_max']:.3f}" if r["similitud_max"] is not None else "-"
     print(f"\nTokens: entrada {r['tokens_entrada']}, salida {r['tokens_salida']}, caché {r['tokens_cache']} · "
           f"costo {usd(r['costo_usd'])} · similitud máx {sim} · {r['modelo']}")
+    mostrar_traza(r.get("traza"))
     return 0
 
 

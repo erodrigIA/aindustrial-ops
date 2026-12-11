@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 from langgraph.graph import END, START, StateGraph
 
-from agents import datos, rag
+from agents import datos, rag, trazas
 
 MAX_VUELTAS = 4
 MAX_FILAS = 48  # filas por lista en lo que vuelve una herramienta (por hora, caídas), para no inflar tokens
@@ -137,12 +137,8 @@ def construir(client, costos_csv=None):
     """Grafo compilado. client: anthropic.Anthropic (o uno simulado en los tests)."""
 
     def modelo(e: Estado) -> Estado:
-        r = rag._llamar(client, _pedido(e["modelo"], e["mensajes"]))
-        u = r.usage
-        lectura = getattr(u, "cache_read_input_tokens", 0) or 0
-        escritura = getattr(u, "cache_creation_input_tokens", 0) or 0
-        costo = rag.costo_usd(e["modelo"], u.input_tokens, u.output_tokens, lectura, escritura)
-        rag.registrar_costo(e["modelo"], u.input_tokens, u.output_tokens, lectura + escritura, costo, costos_csv)
+        r, uso = rag.llamar_y_registrar(client, _pedido(e["modelo"], e["mensajes"]), "agente.modelo", costos_csv,
+                                        metadata={"vuelta": e.get("vueltas", 0) + 1})
         bloques = [_bloque(b) for b in r.content]
         texto = "".join(b.get("text", "") for b in bloques if b.get("type") == "text").strip()
         if r.stop_reason == "refusal":
@@ -152,21 +148,24 @@ def construir(client, costos_csv=None):
         return {"mensajes": e["mensajes"] + [{"role": "assistant", "content": bloques}],
                 "vueltas": e.get("vueltas", 0) + 1, "respuesta": texto,
                 "pide_herramientas": r.stop_reason == "tool_use",
-                "tokens_entrada": e.get("tokens_entrada", 0) + u.input_tokens,
-                "tokens_salida": e.get("tokens_salida", 0) + u.output_tokens,
-                "tokens_cache": e.get("tokens_cache", 0) + lectura + escritura,
-                "costo_usd": round(e.get("costo_usd", 0.0) + (costo or 0.0), 6)}
+                "tokens_entrada": e.get("tokens_entrada", 0) + uso["tokens_entrada"],
+                "tokens_salida": e.get("tokens_salida", 0) + uso["tokens_salida"],
+                "tokens_cache": e.get("tokens_cache", 0) + uso["tokens_cache"],
+                "costo_usd": round(e.get("costo_usd", 0.0) + (uso["costo_usd"] or 0.0), 6)}
 
     def herramientas(e: Estado) -> Estado:
         usos = [b for b in e["mensajes"][-1]["content"] if b.get("type") == "tool_use"]
         resultados, usadas, fuentes = [], list(e.get("herramientas", [])), list(e.get("fuentes", []))
         for b in usos:
-            salida = ejecutar(b["name"], b.get("input") or {})
+            with trazas.observacion(b["name"], "tool", input=b.get("input") or {}) as obs:
+                salida = ejecutar(b["name"], b.get("input") or {})
+                trozos = json.loads(salida).get("trozos", []) if b["name"] == "buscar_docs" else []
+                obs.update(output=salida, metadata={"trozos": [t["fuente"] for t in trozos]}
+                           if trozos else None)
             usadas.append(b["name"])
-            if b["name"] == "buscar_docs":
-                for t in json.loads(salida).get("trozos", []):
-                    if t["fuente"] not in fuentes:
-                        fuentes.append(t["fuente"])
+            for t in trozos:
+                if t["fuente"] not in fuentes:
+                    fuentes.append(t["fuente"])
             resultados.append({"type": "tool_result", "tool_use_id": b["id"], "content": salida})
         return {"mensajes": e["mensajes"] + [{"role": "user", "content": resultados}],
                 "herramientas": usadas, "fuentes": fuentes}
@@ -191,10 +190,13 @@ def preguntar(pregunta: str, client=None, modelo: str | None = None, costos_csv=
     ahora = datetime.now(ZoneInfo(datos.ZONA)).strftime("%Y-%m-%d %H:%M")
     inicial = {"modelo": modelo, "vueltas": 0, "herramientas": [], "fuentes": [],
                "mensajes": [{"role": "user", "content": f"(Ahora en Montevideo: {ahora})\n\n{pregunta}"}]}
-    final = construir(client or rag._cliente(), costos_csv).invoke(inicial)
-    respuesta = final.get("respuesta") or ""
-    if final.get("pide_herramientas"):
-        respuesta = (respuesta + "\n\n" if respuesta else "") + f"[el agente cortó tras {MAX_VUELTAS} llamadas]"
-    return {"respuesta": respuesta, "herramientas": final.get("herramientas", []),
-            "fuentes": final.get("fuentes", []), "vueltas": final.get("vueltas", 0), "modelo": modelo,
-            **{k: final.get(k, 0) for k in ("tokens_entrada", "tokens_salida", "tokens_cache", "costo_usd")}}
+    with trazas.observacion("agente", "agent", input=pregunta, metadata={"modelo": modelo}) as obs:
+        final = construir(client or rag._cliente(), costos_csv).invoke(inicial)
+        respuesta = final.get("respuesta") or ""
+        if final.get("pide_herramientas"):
+            respuesta = (respuesta + "\n\n" if respuesta else "") + f"[el agente cortó tras {MAX_VUELTAS} llamadas]"
+        out = {"respuesta": respuesta, "herramientas": final.get("herramientas", []),
+               "fuentes": final.get("fuentes", []), "vueltas": final.get("vueltas", 0), "modelo": modelo,
+               **{k: final.get(k, 0) for k in ("tokens_entrada", "tokens_salida", "tokens_cache", "costo_usd")}}
+        obs.update(output=respuesta, metadata={k: v for k, v in out.items() if k != "respuesta"})
+    return {**out, "traza": obs.trace_id}
