@@ -72,7 +72,16 @@ Para aplicarlos a una base que ya existe (son idempotentes, se pueden correr de 
 docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/01_schema.sql
 docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/02_vistas.sql
 docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/03_rag.sql   # S4: pgvector, schema rag
+docker compose exec -T -e POSTGRES_LECTURA_PASSWORD postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/04_lectura.sql   # S4: usuario aiops_lectura
+docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/05_informes.sql  # S4: inspeccion.informes
 ```
+
+S4 agrega:
+- `04_lectura.sql`: usuario `aiops_lectura`, de solo lectura (`default_transaction_read_only`), con SELECT sobre `inspeccion`.
+  Lo usa el agente. La clave sale de `POSTGRES_LECTURA_PASSWORD` en `.env` (el compose la pasa al contenedor);
+  si está vacía, el agente usa el usuario principal en modo solo lectura.
+- `05_informes.sql`: tabla `inspeccion.informes` (una fila por informe de `tools/informe.py`: resumen en JSON, texto,
+  ruta del PDF, modelo y costo). No toca las tablas de S3. Hacer un respaldo antes de aplicarla (ver abajo).
 
 ## n8n: credenciales y workflows (`n8n/`)
 
