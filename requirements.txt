@@ -27,3 +27,6 @@ sentence-transformers==6.3.0
 pgvector==0.5.1
 # Claude (S4): respuestas del RAG con citas
 anthropic==1.17.0
+# Agente (S4 E4): grafo con herramientas de solo lectura; BigQuery para el sensor y los latidos del KNOT
+langgraph==1.3.2
+google-cloud-bigquery==3.47.2

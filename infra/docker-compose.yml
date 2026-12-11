@@ -12,6 +12,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+      # S4: clave del usuario de solo lectura (04_lectura.sql la lee con \getenv al crear un volumen nuevo)
+      POSTGRES_LECTURA_PASSWORD: ${POSTGRES_LECTURA_PASSWORD:-}
       TZ: ${TZ}
       PGTZ: ${TZ}
     ports:

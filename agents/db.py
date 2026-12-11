@@ -20,7 +20,10 @@ def leer_env(path: Path = ENV_FILE) -> dict:
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             k, v = line.split("=", 1)
-            vals[k.strip()] = v.strip()
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]  # KEY="valor" → valor
+            vals[k.strip()] = v
     return vals
 
 
@@ -32,3 +35,19 @@ def conectar() -> psycopg.Connection:
                            password=env["POSTGRES_PASSWORD"], autocommit=True)
     register_vector(conn)
     return conn
+
+
+def conectar_lectura() -> psycopg.Connection:
+    """Conexión de solo lectura (usuario aiops_lectura, infra/sql/04_lectura.sql) para el agente y el informe.
+
+    Sin POSTGRES_LECTURA_PASSWORD en infra/.env no hay usuario de lectura: se usa el principal con la sesión en
+    solo lectura (default_transaction_read_only), así ninguna consulta puede escribir igual.
+    """
+    env = leer_env(ENV_FILE)
+    puerto, base = int(env.get("POSTGRES_PORT_HOST", "5433")), env["POSTGRES_DB"]
+    if env.get("POSTGRES_LECTURA_PASSWORD"):
+        return psycopg.connect(host="localhost", port=puerto, dbname=base, user="aiops_lectura",
+                               password=env["POSTGRES_LECTURA_PASSWORD"], autocommit=True)
+    return psycopg.connect(host="localhost", port=puerto, dbname=base, user=env["POSTGRES_USER"],
+                           password=env["POSTGRES_PASSWORD"], autocommit=True,
+                           options="-c default_transaction_read_only=on")

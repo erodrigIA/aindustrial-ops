@@ -4,6 +4,7 @@ Uso:
   .venv\\Scripts\\python tools\\preguntar.py "¿Qué hago si un lote tiene NOK alto?" [--k 3]
   .venv\\Scripts\\python tools\\preguntar.py "pregunta" --solo-buscar     # top k sin llamar a Claude (sin costo)
   .venv\\Scripts\\python tools\\preguntar.py --costos                     # resumen de data/rag_costos.csv
+  .venv\\Scripts\\python tools\\preguntar.py --agente "¿Cómo viene el lote SCR-261209-01 y qué dice el manual?"
 
 Muestra la respuesta, las fuentes citadas, los tokens y el costo. El modelo sale de RAG_MODELO en infra/.env
 (vacío = claude-haiku-5-5). Sale con 1 si hay un error (base, clave, red).
@@ -49,6 +50,25 @@ def mostrar_costos() -> int:
     return 0
 
 
+def preguntar_agente(pregunta: str) -> int:
+    from agents import agente
+    try:
+        r = agente.preguntar(pregunta)
+    except RagError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    print(f"Pregunta: {pregunta}\n")
+    print(r["respuesta"])
+    print(f"\nHerramientas: {', '.join(r['herramientas']) or '(ninguna)'}")
+    if r["fuentes"]:
+        print("Trozos de la documentación:")
+        for f in r["fuentes"]:
+            print(f"  - {f}")
+    print(f"\nTokens: entrada {r['tokens_entrada']}, salida {r['tokens_salida']}, caché {r['tokens_cache']} · "
+          f"{r['vueltas']} llamadas a Claude · costo {usd(r['costo_usd'])} · {r['modelo']}")
+    return 0
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -57,12 +77,16 @@ def main() -> int:
     ap.add_argument("--k", type=int, default=K_POR_DEFECTO, help=f"trozos a buscar (default {K_POR_DEFECTO})")
     ap.add_argument("--solo-buscar", action="store_true", help="solo listar los trozos, sin llamar a Claude")
     ap.add_argument("--costos", action="store_true", help="resumen de costos de data/rag_costos.csv")
+    ap.add_argument("--agente", action="store_true",
+                    help="usar el agente (docs + datos de inspección + estado de equipos, solo lectura)")
     args = ap.parse_args()
 
     if args.costos:
         return mostrar_costos()
     if not args.pregunta:
         ap.error("falta la pregunta (o usá --costos)")
+    if args.agente:
+        return preguntar_agente(args.pregunta)
 
     try:
         if args.solo_buscar:
