@@ -22,3 +22,13 @@ onnxscript==0.7.2
 # PostgreSQL (S3): notebooks/s3_postgres.ipynb
 psycopg[binary]==3.3.10
 pandas==3.1.2
+# RAG (S4): embeddings locales en CPU y vectores en PostgreSQL
+sentence-transformers==6.3.0
+pgvector==0.5.1
+# Claude (S4): respuestas del RAG con citas
+anthropic==1.17.0
+# Agente (S4 E4): grafo con herramientas de solo lectura; BigQuery para el sensor y los latidos del KNOT
+langgraph==1.3.2
+google-cloud-bigquery==3.47.2
+reportlab==5.1.3
+langfuse==5.3.0

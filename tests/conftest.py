@@ -1,5 +1,8 @@
+import os
 import sys
 from pathlib import Path
+
+os.environ["TRAZAS"] = "off"  # ningún test manda trazas a Langfuse (test_trazas usa uno falso)
 
 import pytest
 
