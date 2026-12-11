@@ -55,7 +55,7 @@ Qué se inspeccionó, cuándo, y de dónde salen los datos (para poder rastrearl
 | Campo | Qué es | De dónde sale |
 |---|---|---|
 | Fecha y período | Fecha del informe y período cubierto (desde, hasta) | Pedido del usuario; si es un lote, `desde` y `hasta` de la vista `inspeccion.v_nok_por_lote` |
-| Producto | Producto inspeccionado (por ejemplo Tornillos) | Campo `product` del evento de cada pieza (`inspeccion.piezas.evento`), que viene de la receta `recipes/screws.yaml` |
+| Producto | Producto inspeccionado (por ejemplo Tornillos) | Campo `model.product` del evento de cada pieza (`inspeccion.piezas.evento`), que viene de la receta `recipes/screws.yaml` |
 | Lote | Código del lote, por ejemplo `SCR-261209-01` (prefijo `SCR`, fecha aammdd y número del día) | Columna `lot` de `inspeccion.piezas` |
 | Tarea | Siempre **inspección de tornillos** (inspección visual con YOLO + PatchCore) | Fijo para la PoC |
 | Sesión o turno | La sesión de trabajo del nodo, o el turno si el informe es por turno | Columna `session_id` de `inspeccion.piezas` |
