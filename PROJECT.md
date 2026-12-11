@@ -21,6 +21,12 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
   - `infra/n8n/`: W1 piezas (MQTT `inspeccion` e `inspeccion/lote` → `piezas`, sin duplicados), W2 latidos (`nodos/+/estado` → `latidos`), W3 resumen (hh:05 → `resumen_hora` y alerta si % NOK > `NOK_ALERTA_PCT` con al menos `NOK_ALERTA_MIN` piezas).
   - Flujo: API → MQTT (Mosquitto del PC, :1883) → n8n (`host.docker.internal:1883`, client id fijo y sesión persistente) → PostgreSQL. La API no cambió: n8n escucha lo que ya publica.
   - `tools/s3_check.py` (pruebas: sin opciones, `--resumen`, `--comparar DESDE HASTA`) y `notebooks/s3_postgres.ipynb` (consulta las tablas y vistas).
+- `agents/` (S4) · preguntas en español con Claude Haiku 5.5 (`RAG_MODELO` en `infra/.env`), solo lectura:
+  - `rag.py`: RAG con embeddings locales (e5-small) en pgvector (schema `rag`, `tools/rag_indexar.py`), k=3, cita "archivo · sección"; si no está, "No está". Costo por llamada en `data/rag_costos.csv`.
+  - `agente.py` (LangGraph): herramientas `buscar_docs`, `consultar_inspeccion` (SQL fijo de `datos.py`, usuario `aiops_lectura`) y `estado_equipos` (caída = 3 latidos según el intervalo de cada equipo; KNOT y sensor desde BigQuery con `bq.py`).
+  - `trazas.py`: Langfuse opcional (tokens, costo, trozos); sin claves o sin red sigue todo sin trazas.
+  - Consola: `tools/preguntar.py "…"` (RAG) y `--agente`; `tools/evaluar.py` (20 preguntas de `eval/preguntas_s4.yaml`).
+- `tools/informe.py --lote X | --desde --hasta [--idioma es|en]` (S4) · informe de inspección con el formato de `docs/calidad/formato_informe.md`: números por SQL, una llamada a Claude para diagnóstico y recomendaciones; md y PDF en `data/informes/` y fila en `inspeccion.informes`.
 
 ## Contrato de la API
 > QEdge copia esta sección tal cual. Claves en inglés; `ts` en ISO 8601 con zona.
@@ -74,7 +80,10 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 | F5 · inspección en vivo | hecho | 2026-12-04 | `api/live.py`: replay o webcam (índice y 1920×1080 fijos), `/stream` MJPEG, `/trigger`, modo auto, `/live/stats`, `/live/cameras`; la inspección corre fuera del hilo de video. Pendientes en BACKLOG "Pendientes F5" (falsos NOK en vivo) |
 
 | S3 · analytics con n8n + PostgreSQL | hecho | 2026-12-09 | `infra/`: PostgreSQL (5433) + n8n en Docker; W1/W2/W3 cargan piezas y latidos desde MQTT, resumen por hora y alerta de % NOK. 15 min de replay: 177 = 177 piezas entre `node.db` y PostgreSQL; % NOK por lote igual que Data Producto de QEdge (85.3 %). Corte de n8n de 5 min: 0 piezas perdidas (Mosquitto las guarda en la sesión persistente). Sin RAG (pasa a S4). Detalle en `verify/S3.md` |
+| S4 · RAG + agente LangGraph + informe | hecho | 2026-12-11 | RAG con Haiku 5.5 y pgvector: 20/20 = 100 % en `eval/preguntas_s4.yaml` (US$ 0.0099 las 20). Agente con 3 herramientas de solo lectura (usuario `aiops_lectura`). `tools/informe.py`: informe de `SCR-261209-01` (84,9 % NOK) en md, PDF y `inspeccion.informes`, US$ 0.001. Trazas en Langfuse. 134 tests. Detalle en `verify/S4.md` |
 
 **S2 completa (2026-12-04):** F0–F5 cerradas, con F3b de alarmas hecha en QEdge. La prueba de YOLO en el Jetson y los "Pendientes F5" pasaron a "Después" en BACKLOG.
 
 **S3 completa (2026-12-09):** n8n + PostgreSQL andando en PC1 con la API sin cambios.
+
+**S4 completa (2026-12-11):** RAG, agente LangGraph, informe y Langfuse con la API y los topics sin cambios. Pendientes (página Reports de QEdge, sensores reales) en BACKLOG.

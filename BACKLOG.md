@@ -12,17 +12,20 @@
 ## S3
 - [x] Analytics con PostgreSQL + n8n (2026-12-09): W1 piezas, W2 latidos, W3 resumen por hora y alerta de % NOK; corte de n8n de 5 min sin piezas perdidas. Sin RAG: pasa a S4 (ver `verify/S3.md`)
 
-## S4 · pendientes (2026-12-10)
+## S4 (cerrada 2026-12-11)
 - [x] E1–E3 hechas: RAG con Haiku 5.5, evaluación 19/20 = 95 % (`eval/resultados_2026-12-09.md`)
 - [x] m6 estaba mal planteada: EMPTY no genera aviso (regla en el manual); ahora "¿Qué pasa si una foto sale EMPTY?" (E3b, 2026-12-10)
 - [x] `tools/evaluar.py`: con "No está", el motivo mira fuente y sección esperadas (E3b)
 - [x] Formato del informe confirmado: temp/hum desde BigQuery (`sim-th01`); caída = 3 latidos perdidos según el intervalo de cada equipo (pc-01 90 s, KNOT 3 min) (E3b)
 - [x] System de `responder()`: "no repitas la misma idea" (E3b)
 - [x] `notebooks/man_04_yolo_openvino.ipynb` commiteado (aprobado por Ernest)
-- [ ] Informe en el idioma de la pantalla (español o inglés): previsto en el formato; falta implementarlo al generar el informe
-- [ ] E4: agente LangGraph + Langfuse (T11–T13), después E5 cierre (T14–T15)
+- [x] Informe en español o inglés: `tools/informe.py --idioma es|en` (falta que lo elija la pantalla: ver página Reports)
+- [x] E4: agente LangGraph (3 herramientas de solo lectura), `tools/informe.py` (md, PDF, `inspeccion.informes`) y trazas en Langfuse (2026-12-11)
+- [x] E5: evaluación final 20/20 = 100 % con Haiku (US$ 0.0099), 134 tests, `verify/S4.md` (2026-12-11)
 
 ## Después
+- [ ] Página **Reports** en QEdge: listar `inspeccion.informes`, ver el resumen, bajar el PDF y pedir un informe por lote o período, en el idioma de la pantalla (viene de S4)
+- [ ] Prueba con los **sensores reales**: hoy temp/hum del informe vienen del sensor simulado `sim-th01` del KNOT (BigQuery); repetir el informe y `estado_equipos` con los sensores reales (viene de S4)
 - [ ] Prueba rápida de YOLO en el Jetson (deseable; viene de S2)
 - [ ] Lote externo (desde MES o topic MQTT): `PUT /lot` con `origin: "external"`
 - [ ] Docker y Docker Compose (S6)
