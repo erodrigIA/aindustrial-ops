@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from api import config
@@ -33,6 +33,7 @@ from api.live import DEFAULTS as LIVE_DEFAULTS
 from api.live import Live
 from api.mqtt import MqttLink
 from api.store import Store, now_iso
+from agents import referencia
 from app.recipes import list_recipes, models_present
 
 log = logging.getLogger("aindustrial.api")
@@ -512,3 +513,35 @@ def live_stats():
             | {"backends": (last.get("model") or {}).get("backends")},
             "live": live.status()}
 
+
+# --- S5 · Manual de referencia (agents/referencia.py). Lo ve y lo reemplaza el usuario; el agente no lo cambia. ---
+
+@app.get("/reference")
+def reference():
+    """El manual vigente en Markdown, con su versión y sha256 en los headers."""
+    v = referencia.vigente()
+    return Response(content=Path(v["ruta"]).read_bytes(), media_type="text/markdown; charset=utf-8",
+                    headers={"X-Reference-Version": v["version"], "X-Reference-Sha256": v["sha256"]})
+
+
+@app.get("/reference/info")
+def reference_info():
+    """{version, fecha, sha256, acciones: [ids], anteriores: n}."""
+    return referencia.info()
+
+
+@app.put("/reference")
+async def put_reference(file: UploadFile = File(...), user: str | None = Query(None)):
+    """Reemplaza el manual (.md). 422 {errors} si no valida (sigue el vigente). El reindexado corre en un subproceso;
+    si falla, el manual queda reemplazado igual y la respuesta trae reindex: "error" con el motivo."""
+    if not (file.filename or "").lower().endswith(".md"):
+        return JSONResponse(status_code=422, content={"errors": ["el archivo tiene que ser .md"]})
+    datos = await file.read()
+    r = await run_in_threadpool(referencia.reemplazar, datos, user)
+    if not r["ok"]:
+        return JSONResponse(status_code=422, content={"errors": r["errors"]})
+    log.info("manual de referencia reemplazado: versión %s (usuario %s, reindex %s)", r["version"], user, r["reindex"])
+    out = referencia.info() | {"reindex": r["reindex"]}
+    if r["reindex"] != "ok":
+        out["reindex_error"] = r.get("reindex_error")
+    return out
