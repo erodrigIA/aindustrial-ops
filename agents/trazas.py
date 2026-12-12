@@ -99,6 +99,36 @@ def observacion(nombre: str, tipo: str = "span", **kw: Any):
             pass
 
 
+@contextmanager
+def sesion(session_id: str | None):
+    """Agrupa en una sesión de Langfuse las observaciones creadas adentro (S5: una sesión por acción).
+    Sin Langfuse o si falla, no hace nada."""
+    lf, cm = cliente(), None
+    if lf is not None and session_id:
+        try:
+            from langfuse import propagate_attributes
+            cm = propagate_attributes(session_id=session_id)
+            cm.__enter__()
+        except Exception:
+            cm = None
+    try:
+        yield
+    finally:
+        if cm is not None:
+            try:
+                cm.__exit__(None, None, None)
+            except Exception:
+                pass
+
+
+def url_sesion(trace_id: str | None, session_id: str) -> str | None:
+    """Enlace a la sesión, armado desde el de una traza (…/traces/<id> → …/sessions/<session_id>)."""
+    u = url(trace_id)
+    if not u or "/traces/" not in u:
+        return None
+    return u.split("/traces/")[0] + f"/sessions/{session_id}"
+
+
 def url(trace_id: str | None) -> str | None:
     lf = cliente()
     if lf is None or not trace_id:
