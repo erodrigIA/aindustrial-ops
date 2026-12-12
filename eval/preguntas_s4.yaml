@@ -64,7 +64,7 @@ preguntas:
   - id: m1
     grupo: manual
     pregunta: ¿Qué hago si un lote tiene NOK alto?
-    frases: ["separar", "10 piezas", "jefe de calidad"]
+    frases: ["separar|no mezclar", "10 piezas", "jefe de calidad"]
     fuentes: [referencia/manual.md]
     seccion: "NOK alto"
   - id: m2
