@@ -151,6 +151,12 @@ def _cli():
     return mod
 
 
+def REV_OK(propuesta):
+    return {"veredicto": "de_acuerdo", "motivo": "ok", "accion_sugerida": None,
+            "controles": {"ok": True, "errores": [], "avisos": []}, "llamo_a_claude": True, "modelo": MODELO,
+            "costo_usd": 0.0002}
+
+
 class BaseFalsa:
     """inspeccion.alertas e inspeccion.acciones en memoria, con el índice único de alerta_id."""
 
@@ -170,8 +176,26 @@ class BaseFalsa:
             if alerta_id is not None and any(a["alerta_id"] == alerta_id for a in self.acciones):
                 return NS(fetchone=lambda: None)
             self.acciones.append({"id": len(self.acciones) + 1, "alerta_id": alerta_id, "lote": params[1],
-                                  "version_manual": params[2], "propuesta": params[3].obj, "estado": "pendiente"})
+                                  "version_manual": params[2], "propuesta": params[3].obj, "estado": "pendiente",
+                                  "costo_usd": params[5]})
             return NS(fetchone=lambda: (len(self.acciones),))
+        if sql.strip().startswith("UPDATE inspeccion.acciones SET revision"):
+            fila = next(a for a in self.acciones if a["id"] == params[2])
+            fila["revision"] = params[0].obj
+            fila["costo_usd"] = (fila.get("costo_usd") or 0) + params[1]
+            return NS(rowcount=1)
+        if "WHERE estado = 'pendiente' AND revision IS NULL" in sql:
+            filas = [(a["id"], a["propuesta"], a.get("revision")) for a in self.acciones
+                     if a["estado"] == "pendiente" and a.get("revision") is None]
+            return NS(fetchall=lambda: filas)
+        if sql.startswith("SELECT id, propuesta, revision FROM inspeccion.acciones WHERE id"):
+            fila = next(((a["id"], a["propuesta"], a.get("revision")) for a in self.acciones if a["id"] == params[0]), None)
+            return NS(fetchone=lambda: fila)
+        if "propuesta->>'accion'" in sql:
+            filas = [(a["id"], a["lote"], a["propuesta"]["accion"], (a.get("revision") or {}).get("veredicto"),
+                      (a.get("revision") or {}).get("accion_sugerida"), a["estado"], a.get("costo_usd"))
+                     for a in self.acciones]
+            return NS(fetchall=lambda: filas)
         raise AssertionError(sql)
 
 
@@ -186,8 +210,8 @@ def _fake_proponer(llamadas):
 
 def test_proponer_dos_veces_no_duplica_ni_llama_de_nuevo(capsys):
     cli, base, llamadas = _cli(), BaseFalsa([1, 2]), []
-    assert cli.main(["proponer"], conn=base, proponer_fn=_fake_proponer(llamadas)) == 0
-    assert cli.main(["proponer"], conn=base, proponer_fn=_fake_proponer(llamadas)) == 0
+    assert cli.main(["proponer"], conn=base, proponer_fn=_fake_proponer(llamadas), revisar_fn=REV_OK) == 0
+    assert cli.main(["proponer"], conn=base, proponer_fn=_fake_proponer(llamadas), revisar_fn=REV_OK) == 0
     assert llamadas == [(1, None), (2, None)] and len(base.acciones) == 2
     assert "trozos" not in base.acciones[0]["propuesta"] and base.acciones[0]["estado"] == "pendiente"
     salida = capsys.readouterr().out
@@ -197,16 +221,16 @@ def test_proponer_dos_veces_no_duplica_ni_llama_de_nuevo(capsys):
 
 def test_alerta_con_fila_avisa_sin_llamar(capsys):
     cli, base, llamadas = _cli(), BaseFalsa([1]), []
-    cli.main(["proponer", "--alerta", "1"], conn=base, proponer_fn=_fake_proponer(llamadas))
-    cli.main(["proponer", "--alerta", "1"], conn=base, proponer_fn=_fake_proponer(llamadas))
+    cli.main(["proponer", "--alerta", "1"], conn=base, proponer_fn=_fake_proponer(llamadas), revisar_fn=REV_OK)
+    cli.main(["proponer", "--alerta", "1"], conn=base, proponer_fn=_fake_proponer(llamadas), revisar_fn=REV_OK)
     assert llamadas == [(1, None)] and len(base.acciones) == 1
     assert "ya tiene propuesta (#1)" in capsys.readouterr().out
 
 
 def test_max_y_lote_sin_alerta():
     cli, base, llamadas = _cli(), BaseFalsa([1, 2, 3]), []
-    cli.main(["proponer", "--max", "2"], conn=base, proponer_fn=_fake_proponer(llamadas))
-    cli.main(["proponer", "--lote", "SCR-X"], conn=base, proponer_fn=_fake_proponer(llamadas))
+    cli.main(["proponer", "--max", "2"], conn=base, proponer_fn=_fake_proponer(llamadas), revisar_fn=REV_OK)
+    cli.main(["proponer", "--lote", "SCR-X"], conn=base, proponer_fn=_fake_proponer(llamadas), revisar_fn=REV_OK)
     assert llamadas == [(1, None), (2, None), (None, "SCR-X")]
     assert base.acciones[-1]["alerta_id"] is None and base.acciones[-1]["lote"] == "SCR-X"
 
@@ -216,5 +240,5 @@ def test_error_de_propuesta_no_guarda(capsys):
 
     def falla(alerta_id=None, lote=None):
         raise agente.PropuestaError("no hay piezas del lote X en la base")
-    assert cli.main(["proponer", "--lote", "X"], conn=base, proponer_fn=falla) == 1
+    assert cli.main(["proponer", "--lote", "X"], conn=base, proponer_fn=falla, revisar_fn=REV_OK) == 1
     assert base.acciones == [] and "no hay piezas" in capsys.readouterr().out

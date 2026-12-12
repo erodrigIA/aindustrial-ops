@@ -103,14 +103,21 @@ def _tabla(acciones: list[dict]) -> str:
     return "| id | Cuándo | A quién avisar |\n|---|---|---|\n" + filas
 
 
-def pedido(modelo: str, acciones: list[dict], trozos: list[dict], datos_lote: dict, alerta: dict | None) -> dict:
+def resumen_datos(d: dict) -> dict:
+    """Lo que ven los agentes del lote: período, umbral (pct y min_piezas) y totales."""
+    return {"lote": d.get("lote"), "desde": d.get("desde"), "hasta": d.get("hasta"), "umbral": d["umbral"],
+            "total": d["total"]}
+
+
+def pedido(modelo: str, acciones: list[dict], trozos: list[dict], datos_lote: dict, alerta: dict | None,
+           nota: str | None = None) -> dict:
     documentos = [{"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": t["texto"]},
                    "title": f"{t['fuente']} · {t['titulo']}"} for t in trozos]
-    contexto = {"lote": datos_lote["lote"], "desde": datos_lote["desde"], "hasta": datos_lote["hasta"],
-                "numeros_a_copiar": numeros_de(datos_lote), "alerta": alerta}
+    contexto = {**resumen_datos(datos_lote), "numeros_a_copiar": numeros_de(datos_lote), "alerta": alerta}
     texto = (f"Tabla Acciones del manual vigente:\n\n{_tabla(acciones)}\n\n"
-             f"Datos del lote (base de inspección):\n{json.dumps(contexto, ensure_ascii=False, indent=1)}\n\n"
-             f"Proponé una acción con la herramienta {HERRAMIENTA}.")
+             f"Datos del lote (base de inspección):\n{json.dumps(contexto, ensure_ascii=False, indent=1, default=str)}\n\n"
+             + (f"Observación del operador: {nota}\n\n" if nota else "")
+             + f"Proponé una acción con la herramienta {HERRAMIENTA}.")
     p = {
         "model": modelo,
         "max_tokens": MAX_TOKENS,
@@ -159,23 +166,28 @@ def controlar(entrada: dict | None, ids: list[str], numeros: dict) -> dict:
 
 # ---------- proponer ----------
 def proponer(alerta_id: int | None = None, lote: str | None = None, client=None, conn=None, buscar=None,
-             modelo: str | None = None, costos_csv=None) -> dict:
+             modelo: str | None = None, costos_csv=None, datos_lote: dict | None = None,
+             nota: str | None = None) -> dict:
     """Propuesta para una alerta o un lote: {accion, motivo, numeros, citas, controles, version_manual, modelo,
     costo_usd, trozos}. Lanza PropuestaError (sin llamar a Claude) si falta la alerta, el lote no tiene datos o el
-    manual no tiene acciones."""
-    if (alerta_id is None) == (lote is None):
-        raise PropuestaError("indicá una alerta o un lote (uno de los dos)")
-    propia = conn is None
-    c = conn or datos.conectar_lectura()
-    try:
-        alerta = leer_alerta(alerta_id, c) if alerta_id is not None else None
-        lote = alerta["lote"] if alerta else lote
-        if not lote:
-            raise PropuestaError(f"la alerta {alerta_id} no tiene lote")
-        d = datos.inspeccion(lote=lote, conn=c)
-    finally:
-        if propia:
-            c.close()
+    manual no tiene acciones. datos_lote (evaluación) reemplaza el SQL; nota es una observación del operador."""
+    alerta = None
+    if datos_lote is not None:
+        d, lote = datos_lote, datos_lote.get("lote") or lote
+    else:
+        if (alerta_id is None) == (lote is None):
+            raise PropuestaError("indicá una alerta o un lote (uno de los dos)")
+        propia = conn is None
+        c = conn or datos.conectar_lectura()
+        try:
+            alerta = leer_alerta(alerta_id, c) if alerta_id is not None else None
+            lote = alerta["lote"] if alerta else lote
+            if not lote:
+                raise PropuestaError(f"la alerta {alerta_id} no tiene lote")
+            d = datos.inspeccion(lote=lote, conn=c)
+        finally:
+            if propia:
+                c.close()
     if d.get("sin_datos"):
         raise PropuestaError(f"no hay piezas del lote {lote} en la base: no se propone nada")
     version = referencia.vigente()["version"]
@@ -187,7 +199,7 @@ def proponer(alerta_id: int | None = None, lote: str | None = None, client=None,
     numeros = numeros_de(d)
 
     modelo = modelo or rag.modelo_configurado()
-    r, uso = rag.llamar_y_registrar(client or rag._cliente(), pedido(modelo, acciones, trozos, d, alerta),
+    r, uso = rag.llamar_y_registrar(client or rag._cliente(), pedido(modelo, acciones, trozos, d, alerta, nota),
                                     "proponer", costos_csv,
                                     metadata={"lote": lote, "alerta_id": alerta_id, "version_manual": version})
     entrada = entrada_de(r)
