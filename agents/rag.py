@@ -71,16 +71,23 @@ def _embedder():
     return SentenceTransformer(MODELO_EMB, device="cpu")
 
 
-def buscar(pregunta: str, k: int = K_POR_DEFECTO, conn=None, embedder=None) -> list[dict]:
-    """Los k trozos más parecidos a la pregunta: [{fuente, titulo, texto, similitud}], del más parecido al menos."""
+def buscar(pregunta: str, k: int = K_POR_DEFECTO, conn=None, embedder=None, fuente: str | None = None) -> list[dict]:
+    """Los k trozos más parecidos a la pregunta: [{fuente, titulo, texto, similitud}], del más parecido al menos.
+    Con fuente (S5), solo trozos de esa fuente (por ejemplo "referencia/manual.md")."""
     vector = (embedder or _embedder()).encode(f"query: {pregunta}", normalize_embeddings=True)
-    sql = ("SELECT fuente, titulo, texto, 1 - (embedding <=> %s) AS similitud "
-           "FROM rag.trozos ORDER BY embedding <=> %s LIMIT %s")
+    if fuente is None:
+        sql = ("SELECT fuente, titulo, texto, 1 - (embedding <=> %s) AS similitud "
+               "FROM rag.trozos ORDER BY embedding <=> %s LIMIT %s")
+        params = (vector, vector, k)
+    else:
+        sql = ("SELECT fuente, titulo, texto, 1 - (embedding <=> %s) AS similitud "
+               "FROM rag.trozos WHERE fuente = %s ORDER BY embedding <=> %s LIMIT %s")
+        params = (vector, fuente, vector, k)
     propia = conn is None
     try:
         if propia:
             conn = conectar()
-        filas = conn.execute(sql, (vector, vector, k)).fetchall()
+        filas = conn.execute(sql, params).fetchall()
     except RagError:
         raise
     except Exception as e:  # noqa: BLE001  psycopg.OperationalError y similares
