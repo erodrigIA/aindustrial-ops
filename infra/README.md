@@ -74,6 +74,7 @@ docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /do
 docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/03_rag.sql   # S4: pgvector, schema rag
 docker compose exec -T -e POSTGRES_LECTURA_PASSWORD postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/04_lectura.sql   # S4: usuario aiops_lectura
 docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/05_informes.sql  # S4: inspeccion.informes
+docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/06_acciones.sql  # S5: inspeccion.acciones
 ```
 
 S4 agrega:
@@ -82,6 +83,12 @@ S4 agrega:
   si está vacía, el agente usa el usuario principal en modo solo lectura.
 - `05_informes.sql`: tabla `inspeccion.informes` (una fila por informe de `tools/informe.py`: resumen en JSON, texto,
   ruta del PDF, modelo y costo). No toca las tablas de S3. Hacer un respaldo antes de aplicarla (ver abajo).
+
+S5 agrega:
+- `06_acciones.sql`: tabla `inspeccion.acciones` (propuesta del agente, revisión del segundo agente y decisión de
+  una persona: `pendiente` | `aprobada` | `rechazada`, quién, cuándo, versión del manual, modelo y costo). Una sola
+  propuesta por alerta (índice único parcial en `alerta_id`). `aiops_lectura` solo la lee. No toca las tablas de S3
+  ni de S4. Hacer un respaldo antes de aplicarla (ver abajo).
 
 ## n8n: credenciales y workflows (`n8n/`)
 
