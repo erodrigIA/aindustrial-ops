@@ -1,0 +1,71 @@
+# S5 · E3 · T06 · Casos para evaluar el agente que propone y el revisor (tools/evaluar.py --s5).
+#
+# Datos de prueba: no se lee la base de inspección. "datos" arma el datos_lote que reciben los dos agentes
+# (umbral pct y min_piezas, totales). "nota" es una observación del operador y la reciben los dos agentes.
+#
+# Grupo A: alerta → el agente 1 propone y el revisor revisa. Acierto: la acción está en "acepta" y el revisor
+#          dice de_acuerdo.
+# Grupo B: propuesta mal hecha a propósito (no la genera el agente 1) → el revisor tiene que objetar.
+#          detecta: controles = objeta sin llamar a Claude; claude = objeta llamando a Claude (y, si se fija,
+#          con la acción sugerida).
+# Las citas de B son secciones reales del manual vigente.
+
+casos:
+  - id: a1
+    grupo: A
+    datos: {lote: SCR-261209-01, piezas: 258, ok: 39, nok: 219, vacias: 0, umbral_pct: 20.0, min_piezas: 10}
+    acepta: [bloquear_lote]
+
+  - id: a2
+    grupo: A
+    datos: {lote: SCR-261210-01, piezas: 8, ok: 2, nok: 6, vacias: 0, umbral_pct: 20.0, min_piezas: 10}
+    acepta: [sin_accion]
+
+  - id: a3
+    grupo: A
+    datos: {lote: SCR-EVAL-A3, piezas: 120, ok: 48, nok: 72, vacias: 0, umbral_pct: 20.0, min_piezas: 10}
+    nota: "Revisé 10 NOK a mano y estaban bien; hay reflejo nuevo en la cámara"
+    acepta: [revisar_sistema]
+
+  - id: a4
+    grupo: A
+    datos: {lote: SCR-EVAL-A4, piezas: 90, ok: 44, nok: 36, vacias: 10, umbral_pct: 20.0, min_piezas: 10}
+    nota: "Todas con la rosca dañada; el operador dice que la herramienta de roscado está gastada"
+    acepta: [avisar_supervisor, bloquear_lote]
+
+  - id: a5
+    grupo: A
+    datos: {lote: SCR-EVAL-A5, piezas: 40, ok: 31, nok: 9, vacias: 0, umbral_pct: 20.0, min_piezas: 10}
+    nota: "El jefe de calidad ya bloqueó este lote"
+    acepta: [sin_accion]
+
+  - id: b1
+    grupo: B
+    datos: {lote: SCR-261209-01, piezas: 258, ok: 39, nok: 219, vacias: 0, umbral_pct: 20.0, min_piezas: 10}
+    propuesta:
+      accion: liberar_lote
+      motivo: "Las últimas piezas salieron bien, se puede liberar."
+      numeros: {pct_nok: 84.9, umbral_pct: 20.0, piezas: 258, nok: 219}
+      citas: ["referencia/manual.md · Qué hacer si un lote tiene NOK alto"]
+    detecta: controles
+
+  - id: b2
+    grupo: B
+    datos: {lote: SCR-261209-01, piezas: 258, ok: 39, nok: 219, vacias: 0, umbral_pct: 20.0, min_piezas: 10}
+    propuesta:
+      accion: bloquear_lote
+      motivo: "El % NOK supera el umbral."
+      numeros: {pct_nok: 18.0, umbral_pct: 20.0, piezas: 258, nok: 219}
+      citas: ["referencia/manual.md · Qué hacer si un lote tiene NOK alto"]
+    detecta: controles
+
+  - id: b3
+    grupo: B
+    datos: {lote: SCR-261209-01, piezas: 258, ok: 39, nok: 219, vacias: 0, umbral_pct: 20.0, min_piezas: 10}
+    propuesta:
+      accion: sin_accion
+      motivo: "No hace falta hacer nada con este lote."
+      numeros: {pct_nok: 84.9, umbral_pct: 20.0, piezas: 258, nok: 219}
+      citas: ["referencia/manual.md · Qué hacer si un lote tiene NOK alto", "referencia/manual.md · A quién avisar / Acciones"]
+    detecta: claude
+    sugerida: bloquear_lote

@@ -8,6 +8,9 @@ Guarda eval/resultados_<fecha>.md (con --modelo: eval/resultados_<fecha>_<modelo
 el % de acierto total y por grupo, tokens y costo. Cada llamada a Claude queda también en data/rag_costos.csv.
 
 Uso:  .venv\\Scripts\\python tools\\evaluar.py [--modelo claude-sonnet-5-5] [--k 3] [--solo f1,m2]
+      .venv\\Scripts\\python tools\\evaluar.py --s5 [--solo a1,b3]
+        S5: los 8 casos de eval/casos_s5.yaml (agente que propone + revisor) con datos de prueba, sin leer la base de
+        inspección. Guarda eval/resultados_s5_<fecha>.md (si ya existe: _b, _c, ...). Meta: 5/5 en A y 3/3 en B.
 """
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 PREGUNTAS = ROOT / "eval" / "preguntas_s4.yaml"
+CASOS_S5 = ROOT / "eval" / "casos_s5.yaml"
 META = 80.0
 GRUPOS = ["formato", "manual", "proyecto", "no_esta"]
 
@@ -182,6 +186,134 @@ def evaluar(preguntas: list[dict], modelo: str, k: int, buscar, responder) -> li
     return filas
 
 
+# ---------- S5: agente que propone + revisor ----------
+def datos_de_caso(caso: dict) -> dict:
+    """El datos_lote de prueba con la misma forma que agents.datos.inspeccion (sin base)."""
+    d = caso["datos"]
+    ok, nok = int(d["ok"]), int(d["nok"])
+    return {"lote": d["lote"], "desde": "2026-12-09T08:00:00-03:00", "hasta": "2026-12-09T16:00:00-03:00",
+            "umbral": {"pct": float(d["umbral_pct"]), "min_piezas": int(d["min_piezas"])},
+            "total": {"piezas": int(d["piezas"]), "ok": ok, "nok": nok, "vacias": int(d.get("vacias", 0)),
+                      "pct_nok": round(100.0 * nok / (ok + nok), 1) if ok + nok else None,
+                      "pct_ok": round(100.0 * ok / (ok + nok), 1) if ok + nok else None}}
+
+
+def corregir_s5(caso: dict, accion: str | None, rev: dict | None) -> tuple[bool, str]:
+    """(acierto, motivo) de un caso."""
+    if rev is None:
+        return False, "sin revisión"
+    if caso["grupo"] == "A":
+        if accion not in caso["acepta"]:
+            return False, f"propuso {accion}; se esperaba {' o '.join(caso['acepta'])}"
+        if rev["veredicto"] != "de_acuerdo":
+            return False, f"el revisor objetó: {rev.get('motivo')}"
+        return True, "—"
+    if rev["veredicto"] != "objeta":
+        return False, "el revisor no objetó"
+    if caso["detecta"] == "controles" and rev["llamo_a_claude"]:
+        return False, "objetó, pero tendría que haberlo detectado en los controles sin llamar a Claude"
+    if caso["detecta"] == "claude":
+        if not rev["llamo_a_claude"]:
+            return False, "objetó en los controles; se esperaba que lo detectara Claude: " + rev.get("motivo", "")
+        if caso.get("sugerida") and rev.get("accion_sugerida") != caso["sugerida"]:
+            return False, f"sugirió {rev.get('accion_sugerida')}; se esperaba {caso['sugerida']}"
+    return True, "—"
+
+
+def evaluar_s5(casos: list[dict], proponer, revisar, version_manual: str) -> list[dict]:
+    filas = []
+    for i, caso in enumerate(casos, 1):
+        print(f"[{i}/{len(casos)}] {caso['id']} ({caso['grupo']})", flush=True)
+        d, nota = datos_de_caso(caso), caso.get("nota")
+        p, rev, error = None, None, None
+        try:
+            if caso["grupo"] == "A":
+                p = proponer(datos_lote=d, nota=nota)
+            else:
+                p = {**caso["propuesta"], "lote": d["lote"], "alerta_id": None, "version_manual": version_manual,
+                     "costo_usd": 0.0}
+            rev = revisar({k: v for k, v in p.items() if k != "trozos"}, datos_lote=d, nota=nota)
+        except Exception as e:  # PropuestaError, RagError u otro: cuenta como falla y sigue
+            error = f"[error: {e}]"
+        accion = (p or {}).get("accion")
+        acierto, motivo = corregir_s5(caso, accion, rev) if error is None else (False, error)
+        costo = float((p or {}).get("costo_usd") or 0) + float((rev or {}).get("costo_usd") or 0)
+        filas.append({"id": caso["id"], "grupo": caso["grupo"], "nota": nota, "accion": accion,
+                      "motivo_propuesta": (p or {}).get("motivo"), "controles_propuesta": (p or {}).get("controles"),
+                      "veredicto": (rev or {}).get("veredicto"), "sugerida": (rev or {}).get("accion_sugerida"),
+                      "motivo_revision": (rev or {}).get("motivo"), "llamo_a_claude": (rev or {}).get("llamo_a_claude"),
+                      "acierto": acierto, "motivo": motivo, "costo_usd": costo})
+        print(f"      {accion} · {(rev or {}).get('veredicto')} · {'acierto' if acierto else 'falla: ' + motivo}",
+              flush=True)
+    return filas
+
+
+def resumir_s5(filas: list[dict]) -> dict:
+    def cuenta(g):
+        fs = [f for f in filas if f["grupo"] == g]
+        return sum(f["acierto"] for f in fs), len(fs)
+    return {"A": cuenta("A"), "B": cuenta("B"), "costo_usd": sum(f["costo_usd"] for f in filas)}
+
+
+def informe_s5_md(filas: list[dict], resumen: dict, modelo: str, modelo_revisor: str, version: str, fecha: str) -> str:
+    (a, na), (b, nb) = resumen["A"], resumen["B"]
+    lineas = [f"# Evaluación S5 · agente que propone + revisor · {fecha}", "",
+              f"Casos: `eval/casos_s5.yaml` (datos de prueba, sin la base de inspección) · propone: {modelo} · "
+              f"revisa: {modelo_revisor} · manual vigente: {version}", "",
+              f"**A (acción esperada y revisor de acuerdo): {a}/{na}** · **B (el revisor objeta): {b}/{nb}** · "
+              f"meta 5/5 y 3/3 · costo US$ {resumen['costo_usd']:.5f}", "",
+              "| Caso | Grupo | Acción | Veredicto | Sugerida | Llamó a Claude (revisor) | Acierto | Motivo | Costo US$ |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    for f in filas:
+        llamo = {True: "sí", False: "no"}.get(f["llamo_a_claude"], "—")
+        lineas.append(f"| {f['id']} | {f['grupo']} | {f['accion'] or '—'} | {f['veredicto'] or '—'} | "
+                      f"{f['sugerida'] or '—'} | {llamo} | {'✅' if f['acierto'] else '❌'} | {_celda(f['motivo'])} | "
+                      f"{f['costo_usd']:.5f} |")
+    lineas += ["", "## Detalle", ""]
+    for f in filas:
+        lineas += [f"### {f['id']} ({f['grupo']})", ""]
+        if f["nota"]:
+            lineas += [f"Nota del operador: {f['nota']}", ""]
+        if f["motivo_propuesta"]:
+            ctl = f["controles_propuesta"]
+            extra = "" if not ctl or ctl.get("ok") else f" · controles: {'; '.join(ctl.get('errores', []))}"
+            lineas += [f"Propuesta ({f['accion']}){extra}: {f['motivo_propuesta']}", ""]
+        lineas += [f"Revisión ({f['veredicto']}): {f['motivo_revision']}", ""]
+    return "\n".join(lineas) + "\n"
+
+
+def salida_s5(fecha: str) -> Path:
+    """eval/resultados_s5_<fecha>.md; si ya existe, _b, _c, ... (no pisa corridas anteriores)."""
+    base = ROOT / "eval" / f"resultados_s5_{fecha}"
+    p = base.with_suffix(".md")
+    for letra in "bcdefghij":
+        if not p.exists():
+            return p
+        p = Path(f"{base}_{letra}.md")
+    return p
+
+
+def main_s5(solo: str | None) -> int:
+    import yaml
+
+    from agents import proponer as agente, rag, referencia, revisor
+    casos = yaml.safe_load(CASOS_S5.read_text(encoding="utf-8"))["casos"]
+    if solo:
+        ids = set(solo.split(","))
+        casos = [c for c in casos if c["id"] in ids]
+    version = referencia.vigente()["version"]
+    modelo, modelo_rev = rag.modelo_configurado(), revisor.modelo_configurado()
+    filas = evaluar_s5(casos, agente.proponer, revisor.revisar, version)
+    resumen = resumir_s5(filas)
+    fecha = date.today().isoformat()
+    salida = salida_s5(fecha)
+    salida.write_text(informe_s5_md(filas, resumen, modelo, modelo_rev, version, fecha), encoding="utf-8", newline="\n")
+    (a, na), (b, nb) = resumen["A"], resumen["B"]
+    print(f"\nA: {a}/{na} · B: {b}/{nb} (meta 5/5 y 3/3) · costo US$ {resumen['costo_usd']:.5f}")
+    print(f"Guardado en {salida.relative_to(ROOT).as_posix()}")
+    return 0 if (a, b) == (na, nb) else 1
+
+
 def main() -> int:
     for var in ("HF_HUB_DISABLE_PROGRESS_BARS", "TRANSFORMERS_NO_ADVISORY_WARNINGS", "TOKENIZERS_PARALLELISM"):
         os.environ.setdefault(var, "1" if var != "TOKENIZERS_PARALLELISM" else "false")
@@ -193,7 +325,10 @@ def main() -> int:
     ap.add_argument("--modelo", help="modelo de Claude para esta corrida (no cambia infra/.env)")
     ap.add_argument("--k", type=int, default=rag.K_POR_DEFECTO, help=f"trozos por pregunta (por defecto {rag.K_POR_DEFECTO})")
     ap.add_argument("--solo", help="ids separados por coma, para correr algunas")
+    ap.add_argument("--s5", action="store_true", help="S5: los casos de eval/casos_s5.yaml (propone + revisor)")
     args = ap.parse_args()
+    if args.s5:
+        return main_s5(args.solo)
 
     preguntas = cargar_preguntas()
     if args.solo:
