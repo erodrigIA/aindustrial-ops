@@ -23,7 +23,20 @@
 - [x] E4: agente LangGraph (3 herramientas de solo lectura), `tools/informe.py` (md, PDF, `inspeccion.informes`) y trazas en Langfuse (2026-12-11)
 - [x] E5: evaluación final 20/20 = 100 % con Haiku (US$ 0.0099), 134 tests, `verify/S4.md` (2026-12-11)
 
+## S5 (cerrada 2026-12-12)
+- [x] E1: manual de referencia único en `data/referencia/` con versiones, `GET/PUT /reference`, tabla `inspeccion.acciones` (`06_acciones.sql`)
+- [x] E2: agente que propone (`agents/proponer.py`), una llamada con acciones del manual vigente y controles en Python; `acciones.py proponer`
+- [x] E3: revisor (`agents/revisor.py`) con SQL propio y el manual completo; `eval/casos_s5.yaml` 5/5 + 3/3 tras precisar la fila `sin_accion`
+- [x] E4: `acciones.py ver | aprobar | rechazar | publicar`, MQTT `planta/linea1/acciones` (`07_acciones_mqtt.sql`), sesiones de Langfuse
+- [x] E5: verificación y cierre, 214 tests, US$ 0.053 toda la fase (`verify/S5.md`)
+
 ## Después
+- [ ] **F11 en QEdge** (repo qedge_fusion): botón "Manual de referencia" (Ver / Reemplazar con `GET/PUT /reference`) y lista de acciones pendientes con Aprobar / Rechazar (viene de S5)
+- [ ] Manual de referencia en PDF o Word, además de `.md` (viene de S5)
+- [ ] Aviso real al aprobar: mail o Telegram vía n8n, escuchando `planta/linea1/acciones` (viene de S5)
+- [ ] Variación del revisor en casos con dos acciones válidas (a4 de `casos_s5.yaml`), por si se quiere ajustar (viene de S5)
+- [ ] Sesión de Langfuse por lote sin alerta: #7 y #8 comparten `accion-lote-SCR-261210-01`; se podría usar el id de la fila (viene de S5)
+- [ ] Prueba de publicar con el servicio de Mosquitto parado de verdad (necesita una consola de administrador; en S5 se simuló con `MQTT_PORT=1`) (viene de S5)
 - [ ] Página **Reports** en QEdge: listar `inspeccion.informes`, ver el resumen, bajar el PDF y pedir un informe por lote o período, en el idioma de la pantalla (viene de S4)
 - [ ] Prueba con los **sensores reales**: hoy temp/hum del informe vienen del sensor simulado `sim-th01` del KNOT (BigQuery); repetir el informe y `estado_equipos` con los sensores reales (viene de S4)
 - [ ] Prueba rápida de YOLO en el Jetson (deseable; viene de S2)

@@ -26,6 +26,11 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
   - `agente.py` (LangGraph): herramientas `buscar_docs`, `consultar_inspeccion` (SQL fijo de `datos.py`, usuario `aiops_lectura`) y `estado_equipos` (caída = 3 latidos según el intervalo de cada equipo; KNOT y sensor desde BigQuery con `bq.py`).
   - `trazas.py`: Langfuse opcional (tokens, costo, trozos); sin claves o sin red sigue todo sin trazas.
   - Consola: `tools/preguntar.py "…"` (RAG) y `--agente`; `tools/evaluar.py` (20 preguntas de `eval/preguntas_s4.yaml`).
+- `agents/` (S5) · aprobación humana con dos agentes, sin control de máquina:
+  - `referencia.py`: el **manual de referencia** en `data/referencia/` (`REFERENCIA_DIR`; fuera de git): `manual.md` vigente, `manual.json` (versión `aaaammdd_hhmmss`, sha256) y `anteriores/`. Valida, reemplaza y reindexa solo el manual (`rag_indexar.py --solo-referencia`, fuente `referencia/manual.md`). Semilla: `docs/calidad/manual_tornillos.md`. Las acciones posibles son las filas de su sección "## Acciones"; el agente nunca lo modifica (lo reemplaza el usuario por `PUT /reference`).
+  - `proponer.py` (agente 1): una llamada a Haiku con herramienta forzada; enum con las acciones del manual vigente, busca solo en el manual, números de `datos.py`; controles en Python (acción, números, citas).
+  - `revisor.py` (agente 2, `REVISOR_MODELO`): controles en Python con SQL propio y el manual vigente; si fallan objeta sin Claude; si pasan, una llamada con el manual completo. Veredicto `de_acuerdo|objeta` + acción sugerida.
+- `tools/acciones.py proponer · revisar · listar · ver · aprobar · rechazar · publicar` (S5) · estado en `inspeccion.acciones` (`infra/sql/06`, `07`): propuesta y revisión en jsonb, `pendiente|aprobada|rechazada`, quién, cuándo, comentario, `publicado_en`. Solo una persona aprueba o rechaza, una sola vez; lo aprobado sale por MQTT `{prefix}/acciones`. Langfuse: sesión `accion-<alerta_id>` o `accion-lote-<lote>`. Evaluación: `tools/evaluar.py --s5` con `eval/casos_s5.yaml`.
 - `tools/informe.py --lote X | --desde --hasta [--idioma es|en]` (S4) · informe de inspección con el formato de `docs/calidad/formato_informe.md`: números por SQL, una llamada a Claude para diagnóstico y recomendaciones; md y PDF en `data/informes/` y fila en `inspeccion.informes`.
 
 ## Contrato de la API
@@ -85,6 +90,7 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 | F5 · inspección en vivo | hecho | 2026-12-04 | `api/live.py`: replay o webcam (índice y 1920×1080 fijos), `/stream` MJPEG, `/trigger`, modo auto, `/live/stats`, `/live/cameras`; la inspección corre fuera del hilo de video. Pendientes en BACKLOG "Pendientes F5" (falsos NOK en vivo) |
 
 | S3 · analytics con n8n + PostgreSQL | hecho | 2026-12-09 | `infra/`: PostgreSQL (5433) + n8n en Docker; W1/W2/W3 cargan piezas y latidos desde MQTT, resumen por hora y alerta de % NOK. 15 min de replay: 177 = 177 piezas entre `node.db` y PostgreSQL; % NOK por lote igual que Data Producto de QEdge (85.3 %). Corte de n8n de 5 min: 0 piezas perdidas (Mosquitto las guarda en la sesión persistente). Sin RAG (pasa a S4). Detalle en `verify/S3.md` |
+| S5 · aprobación humana + dos agentes | hecho | 2026-12-12 | Manual de referencia único (`GET/PUT /reference`, versiones en `data/referencia/`); agente que propone y revisor con controles en Python; `tools/acciones.py` para aprobar/rechazar una sola vez y publicar en `planta/linea1/acciones`. Evaluación `casos_s5.yaml` 5/5 + 3/3 (corrida 4; variación conocida del revisor en a4). ≈ US$ 0.0007 por acción. 214 tests. Detalle en `verify/S5.md` |
 | S4 · RAG + agente LangGraph + informe | hecho | 2026-12-11 | RAG con Haiku 5.5 y pgvector: 20/20 = 100 % en `eval/preguntas_s4.yaml` (US$ 0.0099 las 20). Agente con 3 herramientas de solo lectura (usuario `aiops_lectura`). `tools/informe.py`: informe de `SCR-261209-01` (84,9 % NOK) en md, PDF y `inspeccion.informes`, US$ 0.001. Trazas en Langfuse. 134 tests. Detalle en `verify/S4.md` |
 
 **S2 completa (2026-12-04):** F0–F5 cerradas, con F3b de alarmas hecha en QEdge. La prueba de YOLO en el Jetson y los "Pendientes F5" pasaron a "Después" en BACKLOG.
@@ -92,3 +98,5 @@ Corre en una PC sin GPU NVIDIA (CPU / OpenVINO) y más adelante en un Jetson Ori
 **S3 completa (2026-12-09):** n8n + PostgreSQL andando en PC1 con la API sin cambios.
 
 **S4 completa (2026-12-11):** RAG, agente LangGraph, informe y Langfuse con la API y los topics sin cambios. Pendientes (página Reports de QEdge, sensores reales) en BACKLOG.
+
+**S5 completa (2026-12-12):** propuesta, revisión y aprobación humana de acciones con el manual de referencia como única fuente; la API solo sumó `/reference`, los topics existentes no cambiaron (nuevo `{prefix}/acciones`). Pendientes (F11 en QEdge, aviso vía n8n) en BACKLOG.

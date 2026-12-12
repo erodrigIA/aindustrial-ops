@@ -3,7 +3,7 @@
 End-to-end industrial inspection demo: screw images → defect detection (YOLO + PatchCore) →
 FastAPI/MQTT → n8n/PostgreSQL → RAG and LangGraph agents → human approval → logged action.
 
-> Work in progress. Weeks 1–4 of 6 done (S4 closed 2026-12-11).
+> Work in progress. Weeks 1–5 of 6 done (S5 closed 2026-12-12).
 
 ## Status
 
@@ -13,7 +13,7 @@ FastAPI/MQTT → n8n/PostgreSQL → RAG and LangGraph agents → human approval 
 | S2 | FastAPI, MQTT, OpenVINO, live inspection (Docker moved to S6) | done |
 | S3 | n8n, PostgreSQL analytics (RAG moved to S4) | done |
 | S4 | RAG + evaluation (20/20), LangGraph agent, inspection report, Langfuse | done |
-| S5 | Human approval, two-agent review | pending |
+| S5 | Human approval: proposer + reviewer agents, reference manual, approve/reject console, MQTT actions | done |
 | S6 | Integration, CI, C4 docs | pending |
 
 ## Layout
@@ -29,8 +29,8 @@ data/               local only, git-ignored (lives in Google Drive)
 services/api/       S2: FastAPI
 infra/              S2+: Docker, Mosquitto, n8n, PostgreSQL
 agents/             S4-S5: RAG, LangGraph agent, traces
-tools/              CLI: rag_indexar, preguntar, evaluar, informe
-eval/               S4: RAG questions and results
+tools/              CLI: rag_indexar, preguntar, evaluar, informe, acciones
+eval/               S4-S5: RAG questions, action cases and results
 edge/               S7: Jetson and TensorRT
 ```
 
