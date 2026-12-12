@@ -25,7 +25,8 @@ MAX_TOKENS = 400
 SYSTEM = (
     "Sos el revisor. Decí si la acción propuesta es la que corresponde según la tabla Acciones y las secciones del "
     "manual, con estos datos. No recalcules números. Si objetás, sugerí la acción que corresponde (un id de la "
-    "tabla). El motivo va en español, en 1 o 2 oraciones. La decisión final es de una persona."
+    "tabla). Si la columna 'Cuándo' de una fila tiene condiciones unidas por 'o', alcanza con que se cumpla una. "
+    "El motivo va en español, en 1 o 2 oraciones. La decisión final es de una persona."
 )
 
 
