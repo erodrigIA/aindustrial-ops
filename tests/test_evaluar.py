@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools import evaluar as ev  # noqa: E402
+from agents import referencia  # noqa: E402
 
 FORMATO = "docs/calidad/formato_informe.md"
 P_FORMATO = {"id": "f4", "grupo": "formato", "pregunta": "¿Cómo se calcula el % NOK?",
@@ -124,4 +125,5 @@ def test_el_yaml_tiene_20_preguntas_bien_formadas():
             assert "frases" not in p
         else:
             assert p["frases"] and p["fuentes"]
-            assert all((ROOT / f).exists() for f in p["fuentes"]), p["id"]
+            # S5: el manual es el de referencia (data/referencia, fuera de git); su semilla está en el repo
+            assert all(f == referencia.FUENTE or (ROOT / f).exists() for f in p["fuentes"]), p["id"]
