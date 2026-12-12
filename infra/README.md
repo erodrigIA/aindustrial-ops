@@ -75,6 +75,7 @@ docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /do
 docker compose exec -T -e POSTGRES_LECTURA_PASSWORD postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/04_lectura.sql   # S4: usuario aiops_lectura
 docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/05_informes.sql  # S4: inspeccion.informes
 docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/06_acciones.sql  # S5: inspeccion.acciones
+docker compose exec -T postgres psql -U aiops -d aiops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/07_acciones_mqtt.sql  # S5: publicado_en
 ```
 
 S4 agrega:
@@ -89,6 +90,8 @@ S5 agrega:
   una persona: `pendiente` | `aprobada` | `rechazada`, quién, cuándo, versión del manual, modelo y costo). Una sola
   propuesta por alerta (índice único parcial en `alerta_id`). `aiops_lectura` solo la lee. No toca las tablas de S3
   ni de S4. Hacer un respaldo antes de aplicarla (ver abajo).
+- `07_acciones_mqtt.sql`: columna `publicado_en` en `inspeccion.acciones` (cuándo salió por MQTT la acción
+  aprobada; null = falta publicar, `tools/acciones.py publicar` la reintenta). Hacer un respaldo antes.
 
 ## n8n: credenciales y workflows (`n8n/`)
 

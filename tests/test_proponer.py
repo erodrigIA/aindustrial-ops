@@ -193,7 +193,8 @@ class BaseFalsa:
             return NS(fetchone=lambda: fila)
         if "propuesta->>'accion'" in sql:
             filas = [(a["id"], a["lote"], a["propuesta"]["accion"], (a.get("revision") or {}).get("veredicto"),
-                      (a.get("revision") or {}).get("accion_sugerida"), a["estado"], a.get("costo_usd"))
+                      (a.get("revision") or {}).get("accion_sugerida"), a["estado"], a.get("costo_usd"),
+                      a.get("publicado_en"))
                      for a in self.acciones]
             return NS(fetchall=lambda: filas)
         raise AssertionError(sql)

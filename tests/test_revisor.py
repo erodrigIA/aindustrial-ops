@@ -160,5 +160,5 @@ def test_listar(capsys):
     capsys.readouterr()
     assert cli.main(["listar"], conn=base) == 0
     salida = capsys.readouterr().out.splitlines()
-    assert salida[0] == "#1 · SCR-261209-01 · bloquear_lote · de_acuerdo · pendiente · US$ 0.00050"
-    assert salida[1].startswith("#2 · SCR-261209-01 · bloquear_lote · objeta (sugerida sin_accion) · pendiente")
+    assert salida[0] == "#1 · SCR-261209-01 · bloquear_lote · de_acuerdo · pendiente · publicada: — · US$ 0.00050"
+    assert salida[1].startswith("#2 · SCR-261209-01 · bloquear_lote · objeta (sugerida sin_accion) · pendiente · publicada: —")
