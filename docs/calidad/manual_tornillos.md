@@ -89,4 +89,4 @@ rechaza. Ninguna se ejecuta sola. Para agregar o sacar una acción, se cambia es
 | bloquear_lote | % NOK sobre el umbral y el defecto parece real | Jefe de calidad (decide liberar, reinspeccionar o descartar) |
 | revisar_sistema | Patrón de falso NOK: piezas buenas marcadas NOK, cámara, iluminación | Responsable del sistema de inspección |
 | avisar_supervisor | El defecto parece del proceso (herramienta, máquina) | Supervisor de turno |
-| sin_accion | Alerta con pocas piezas o ya resuelta | Nadie; queda el registro |
+| sin_accion | Menos piezas que el mínimo de alerta (min_piezas), o el jefe de calidad ya decidió sobre el lote (lo bloqueó, liberó o descartó) | Nadie; queda el registro |
